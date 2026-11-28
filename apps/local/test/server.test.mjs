@@ -157,6 +157,24 @@ test('yozuv paytida dastur o‘chib qolsa: audio saqlanib qoladi va qayta ishga 
   assert.equal((await waitFor(meeting.id, 'ready')).transcribed, 1);
 });
 
+test('yozuv paytida server qayta ishga tushsa (deploy): brauzer yozishda davom etadi, parcha takrorlanmaydi', async () => {
+  const { meeting } = await (await post('/api/meetings', { json: {} })).json();
+  assert.equal((await chunk(meeting.id, 1, 0, { t: 5000 })).status, 200);
+  await stopServer();
+  await startServer();
+  // Brauzer javobni olmagan parchani qayta yuboradi, keyin navbatdagilarini
+  const dup = await (await chunk(meeting.id, 1, 0, { t: 5000 })).json();
+  assert.equal(dup.duplicate, true);
+  assert.equal((await chunk(meeting.id, 1, 1, { t: 10_000 })).status, 200);
+  const { meeting: m } = await (await fetch(`${BASE}/api/meetings/${meeting.id}`)).json();
+  assert.equal(m.status, 'recording');
+  const file = path.join(dataDir, 'suhbatlar', meeting.id, 'audio', 'seg-001.webm');
+  assert.equal(fs.statSync(file).size, 8000); // 2 ta parcha, takrorsiz
+  assert.equal((await post(`/api/meetings/${meeting.id}/segment-done?seg=1`)).status, 200);
+  await post(`/api/meetings/${meeting.id}/finish`, { json: {} });
+  assert.equal((await waitFor(meeting.id, 'ready')).transcribed, 1);
+});
+
 test('ovozsiz (bo‘sh) yozuv tushunarli xato bilan tugaydi, o‘chirish ishlaydi', async () => {
   const { meeting } = await (await post('/api/meetings', { json: {} })).json();
   await post(`/api/meetings/${meeting.id}/finish`, { json: { durationMs: 1000 } });

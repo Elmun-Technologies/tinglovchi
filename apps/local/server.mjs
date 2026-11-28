@@ -242,10 +242,10 @@ const intParam = (url, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) =>
   return v;
 };
 
-// Har bir bo'lak uchun navbatdagi kutilayotgan parcha raqami (takroriy yuborishdan himoya).
-const nextSeq = new Map();
-
 async function handleChunk(req, res, url, meeting) {
+  // Server yozuv paytida qayta ishga tushgan bo'lsa (masalan, deploy) — brauzer yozishda davom etadi,
+  // shuning uchun «uzilgan» suhbatga kelgan parcha yozuvni tiklaydi.
+  if (meeting.status === 'interrupted') meeting.status = 'recording';
   if (meeting.status !== 'recording') throw new HttpError(409, 'Suhbat yozilayotgan holatda emas');
   const index = intParam(url, 'seg', { min: 1, max: 9999 });
   const seq = intParam(url, 'seq', { max: 1e6 });
@@ -271,15 +271,20 @@ async function handleChunk(req, res, url, meeting) {
     };
     meeting.segments.push(seg);
   }
-  const key = `${meeting.id}:${index}`;
-  const expected = nextSeq.get(key) ?? 0;
+  // Navbatdagi kutilayotgan parcha raqami meeting.json'da saqlanadi — server qayta ishga tushsa ham
+  // takror yuborilgan parcha ikkinchi marta yozilmaydi.
+  const expected = seg.nextSeq ?? 0;
   if (seq < expected) return send(res, 200, { ok: true, duplicate: true });
   if (seq > expected)
     throw new HttpError(409, `Parcha tartibi buzildi (kutilgan ${expected}, kelgan ${seq})`);
+  if (seg.closed && seg.closedByRestart && seg.stt === 'pending') {
+    seg.closed = false; // server qayta ishga tushganda yopilgan edi — yozuv davom etmoqda
+    delete seg.closedByRestart;
+  }
   if (seg.closed) throw new HttpError(409, 'Bu qism yopilgan');
 
   await fsp.appendFile(meetingFile(meeting.id, `audio/${seg.file}`), body);
-  nextSeq.set(key, expected + 1);
+  seg.nextSeq = expected + 1;
   seg.bytes += body.length;
   seg.durationMs = Math.max(seg.durationMs, elapsedMs - seg.startMs);
   meeting.durationMs = Math.max(meeting.durationMs || 0, elapsedMs);
@@ -292,7 +297,7 @@ async function handleSegmentDone(req, res, url, meeting) {
   const seg = meeting.segments.find((s) => s.index === index);
   if (seg && !seg.closed) {
     seg.closed = true;
-    nextSeq.delete(`${meeting.id}:${index}`);
+    delete seg.closedByRestart;
     await saveMeeting(meeting);
     // Suhbat davom etayotganda ham tayyor qismlarni transkripsiya qilib boramiz — oxirida kutish qisqaradi.
     const s = readSettings();
@@ -537,7 +542,11 @@ async function recover() {
     if (meeting.status === 'recording') {
       // Yozuv paytida dastur yoki kompyuter o'chib qolgan — saqlangan audio yo'qolmaydi.
       meeting.status = 'interrupted';
-      for (const seg of meeting.segments) seg.closed = true;
+      for (const seg of meeting.segments)
+        if (!seg.closed) {
+          seg.closed = true;
+          seg.closedByRestart = true; // brauzer yozishda davom etsa, qayta ochiladi
+        }
       await saveMeeting(meeting);
     } else if (meeting.status === 'processing') {
       for (const seg of meeting.segments) if (seg.stt === 'running') seg.stt = 'pending';

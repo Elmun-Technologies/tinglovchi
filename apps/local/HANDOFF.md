@@ -104,7 +104,10 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 
 ## 7. Ma’lum cheklovlar va tuzoqlar
 
-- Server rejimida suhbat paytida internet kerak; uzilsa audio brauzer xotirasida kutadi, **tabni yopsangiz yo‘qoladi**.
+- Server rejimida suhbat paytida internet kerak; uzilsa audio brauzerning IndexedDB zaxirasida kutadi (`spool` in
+  `public/app.js`) — tab yopilsa ham, sahifa qayta ochilganda `flushLeftovers()` qolganini yuboradi.
+- Yozuv paytida server qayta ishga tushsa (deploy), keyingi parcha suhbatni `interrupted` → `recording` ga qaytaradi;
+  navbatdagi parcha raqami `seg.nextSeq` sifatida `meeting.json` da saqlanadi (takror yozilmaydi).
 - **Telefonda fon rejimi:** brauzer sahifa orqada turganda (boshqa ilova, ekran o‘chgan) mikrofonni to‘xtatishi mumkin
   (iPhone Safari — har doim). `public/app.js` → `reconnectMic()` foydalanuvchi qaytishini kutadi, mikrofonni qayta
   ulab yangi qism boshlaydi va uzilish davomiyligini aytadi. Haqiqiy fon yozuvi uchun native ilova kerak

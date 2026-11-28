@@ -71,6 +71,83 @@ const fmtDate = (iso) =>
     minute: '2-digit',
   });
 
+// ---------------------------------------------------------------- Brauzerdagi zaxira (IndexedDB)
+// Har bir audio parcha serverga yuborilishidan OLDIN brauzerga yoziladi va server qabul qilgach o'chiriladi.
+// Internet yo'q paytda telefon brauzerni yopib qo'ysa ham, sahifa qayta ochilganda qolgani yuboriladi.
+const spool = (() => {
+  let dbp = null;
+  const db = () =>
+    (dbp ||= new Promise((resolve, reject) => {
+      const r = indexedDB.open('suhbat', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('chunks', { keyPath: 'key' });
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    }));
+  const tx = async (mode, fn) => {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction('chunks', mode);
+      const req = fn(t.objectStore('chunks'));
+      t.oncomplete = () => resolve(req?.result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  };
+  const safe = (p) => p.catch(() => undefined); // brauzer ruxsat bermasa (masalan, maxfiy rejim) — zaxirasiz ishlaymiz
+  const pad = (n) => String(n).padStart(6, '0');
+  return {
+    key: (meetingId, seg, seq) => `${meetingId}|${pad(seg)}|${seq === 'done' ? 'z' : pad(seq)}`,
+    put: (item) => safe(tx('readwrite', (st) => st.put(item))),
+    del: (key) => safe(tx('readwrite', (st) => st.delete(key))),
+    all: async () => (await safe(tx('readonly', (st) => st.getAll()))) || [],
+  };
+})();
+
+// Oldingi sessiyadan yuborilmay qolgan parchalarni tartib bilan serverga yetkazadi.
+// true — hammasi yuborildi (yoki yuboradigan narsa yo'q).
+let flushing = null;
+function flushLeftovers() {
+  return (flushing ||= (async () => {
+    try {
+      const items = (await spool.all()).sort((a, b) => (a.key < b.key ? -1 : 1));
+      if (!items.length) return true;
+      banner('Oldingi yozuvdan yuborilmay qolgan audio serverga yuborilmoqda…');
+      for (const it of items) {
+        try {
+          if (it.kind === 'done')
+            await api(`/api/meetings/${it.meetingId}/segment-done?seg=${it.seg}`, {
+              method: 'POST',
+            });
+          else
+            await api(
+              `/api/meetings/${it.meetingId}/chunk?seg=${it.seg}&seq=${it.seq}&startMs=${it.startMs}&t=${it.t}`,
+              { method: 'POST', body: it.blob, headers: { 'Content-Type': it.type } },
+            );
+          await spool.del(it.key);
+        } catch (err) {
+          const retryable =
+            !err.status || err.status >= 500 || err.status === 408 || err.status === 401;
+          if (retryable) {
+            banner(
+              'Oldingi yozuvdan yuborilmay qolgan audio bor — internet qaytishi bilan yuboriladi. Sahifani yopmang.',
+              { error: true },
+            );
+            setTimeout(() => flushLeftovers().then((ok) => ok && refresh()), 10000);
+            return false;
+          }
+          await spool.del(it.key); // server bu parchani qabul qilmaydi (suhbat o'chirilgan va h.k.)
+        }
+      }
+      banner('Oldingi yozuvdan yuborilmay qolgan audio serverga yetkazildi.', {
+        action: { label: 'Yopish', onClick: () => banner(null) },
+      });
+      return true;
+    } finally {
+      flushing = null;
+    }
+  })());
+}
+
 // ---------------------------------------------------------------- Yozib olish
 const rec = {
   active: false,
@@ -182,16 +259,36 @@ function startSegment() {
     const n = seq++;
     const t = Math.round(elapsedMs());
     const type = (e.data.type || rec.mime || 'audio/webm').split(';')[0];
-    enqueue(() =>
-      api(`/api/meetings/${meetingId}/chunk?seg=${seg}&seq=${n}&startMs=${startMs}&t=${t}`, {
+    const key = spool.key(meetingId, seg, n);
+    const saved = spool.put({
+      key,
+      kind: 'chunk',
+      meetingId,
+      seg,
+      seq: n,
+      startMs,
+      t,
+      type,
+      blob: e.data,
+    });
+    enqueue(async () => {
+      await saved;
+      await api(`/api/meetings/${meetingId}/chunk?seg=${seg}&seq=${n}&startMs=${startMs}&t=${t}`, {
         method: 'POST',
         body: e.data,
         headers: { 'Content-Type': type },
-      }),
-    );
+      });
+      await spool.del(key);
+    });
   };
   recorder.onstop = () => {
-    enqueue(() => api(`/api/meetings/${meetingId}/segment-done?seg=${seg}`, { method: 'POST' }));
+    const key = spool.key(meetingId, seg, 'done');
+    const saved = spool.put({ key, kind: 'done', meetingId, seg });
+    enqueue(async () => {
+      await saved;
+      await api(`/api/meetings/${meetingId}/segment-done?seg=${seg}`, { method: 'POST' });
+      await spool.del(key);
+    });
   };
   recorder.onerror = (e) => console.error('MediaRecorder xatosi', e.error || e);
   recorder.start(TIMESLICE_MS);
@@ -814,6 +911,7 @@ $('btn-retry').onclick = async () => {
   const id = currentId;
   if (!id) return;
   const mode = $('btn-retry').dataset.mode === 'finish' ? 'finish' : 'retry';
+  if (mode === 'finish' && !(await flushLeftovers())) return; // audio hali to'liq yetib kelmagan
   try {
     await api(`/api/meetings/${id}/${mode}`, { method: 'POST', json: {} });
     watch(id);
@@ -822,7 +920,8 @@ $('btn-retry').onclick = async () => {
   }
 };
 
-// Sahifa ochilganda: tahlil ketayotgan suhbat bo'lsa, o'shani ko'rsatamiz.
+// Sahifa ochilganda: avval oldingi yozuvdan qolgan audio yuboriladi, keyin holat ko'rsatiladi.
+await flushLeftovers();
 await refresh();
 const inFlight = meetings.find((m) => m.status === 'processing');
 const cutOff = meetings.find((m) => m.status === 'recording' || m.status === 'interrupted');
