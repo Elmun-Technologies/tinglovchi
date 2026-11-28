@@ -105,6 +105,10 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 ## 7. Ma’lum cheklovlar va tuzoqlar
 
 - Server rejimida suhbat paytida internet kerak; uzilsa audio brauzer xotirasida kutadi, **tabni yopsangiz yo‘qoladi**.
+- **Telefonda fon rejimi:** brauzer sahifa orqada turganda (boshqa ilova, ekran o‘chgan) mikrofonni to‘xtatishi mumkin
+  (iPhone Safari — har doim). `public/app.js` → `reconnectMic()` foydalanuvchi qaytishini kutadi, mikrofonni qayta
+  ulab yangi qism boshlaydi va uzilish davomiyligini aytadi. Haqiqiy fon yozuvi uchun native ilova kerak
+  (Android — foreground service, iOS — `UIBackgroundModes: audio`).
 - Bitta umumiy parol: foydalanuvchi akkauntlari, rollar, «kim nimani ko‘radi», audit jurnali **yo‘q**.
 - Bir vaqtda bitta jarayon (bitta server nusxasi); navbat/ko‘p nusxa uchun mo‘ljallanmagan.
 - QClay shrifti pullik — o‘rniga bepul **Outfit** (`public/fonts/`, SIL OFL).
@@ -113,6 +117,10 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
   `CLAUDE.md` avtomatik yaratiladi — ularni commit qilmang.
 - Sandbox/korporativ proksi ortida `docker build` ichida `npm ci` `SELF_SIGNED_CERT_IN_CHAIN` beradi — bu
   loyiha xatosi emas, tarmoq sozlamasi; haqiqiy fayllarga o‘zgartirish kiritmang.
+- **Prezentatsiya ixcham:** vazifa / yuborish / ko‘rib chiqish bitta «Kim nima qiladi» ro‘yxatida, ma’nosi bir xil
+  bandlar `presentation.mjs` → `isSimilar`/`dedupe` bilan birlashtiriladi; mind map bilan takrorlanuvchi mavzu
+  slaydlari yo‘q. Slayd tuzilishini o‘zgartirsangiz `LAYOUT_VERSION` ni oshiring — server ishga tushganda tayyor
+  suhbatlarning prezentatsiyasi `analysis.json` dan qayta yig‘iladi (Claude’ga so‘rov ketmaydi).
 - Yangi API maydoni qo‘shsangiz: `ANALYSIS_SCHEMA` (analyze.mjs) ↔ `normalizeAnalysis` ↔ `presentation.mjs`
   ↔ `demo.mjs` ↔ `test/unit.test.mjs` bir-biriga mos bo‘lishi shart (test buni tekshiradi).
 

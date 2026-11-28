@@ -211,12 +211,127 @@ export function mindMapSvg(analysis) {
   return `<svg class="mindmap" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mind map">${lines}${nodes}</svg>`;
 }
 
+// ---------- Takrorlarni olib tashlash ----------
+// O'zbekcha so'zlar qo'shimchalar bilan o'zgaradi («hisobot», «hisobotni», «hisobotlar»), shuning uchun
+// har bir so'zning boshidagi 4 harf solishtiriladi. Ma'nosi bir xil bandlardan birinchisi (muhimrog'i) qoladi.
+const STOP = new Set([
+  'va',
+  'bilan',
+  'uchun',
+  'ham',
+  'esa',
+  'bu',
+  'shu',
+  'u',
+  'bir',
+  'kerak',
+  'qilish',
+  'the',
+  'и',
+  'на',
+]);
+function stems(text) {
+  return new Set(
+    String(text || '')
+      .toLowerCase()
+      .replace(/[‘’ʻʼ`']/g, '')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => (w.length > 1 || /\d/.test(w)) && !STOP.has(w))
+      .map((w) => (/\d/.test(w) ? w : w.slice(0, 4))), // raqamlar to'liq solishtiriladi
+  );
+}
+export function isSimilar(x, y) {
+  const a = stems(x);
+  const b = stems(y);
+  if (!a.size || !b.size) return false;
+  let common = 0;
+  for (const w of a) if (b.has(w)) common++;
+  const small = Math.min(a.size, b.size);
+  const union = a.size + b.size - common;
+  return common / union >= 0.6 || (small >= 3 && common / small >= 0.75);
+}
+/** Takroriy bandni tashlaydi; `merge` berilsa — tashlanayotgan banddagi qo'shimcha ma'lumot saqlanadi. */
+export function dedupe(list, key, merge, canMerge = () => true) {
+  const out = [];
+  for (const item of list) {
+    const same = out.find((o) => canMerge(o, item) && isSimilar(key(o), key(item)));
+    if (!same) out.push(item);
+    else if (merge) merge(same, item);
+  }
+  return out;
+}
+
+// Bir xil ishning ikki yozuvidan bittasi qoladi: bo'sh maydonlar ikkinchisidan to'ldiriladi.
+function mergeAction(kept, dup) {
+  for (const f of ['owner', 'deadline', 'details', 'time'])
+    if (!filled(kept[f]) && filled(dup[f])) kept[f] = dup[f];
+  if (!filled(kept.to) && filled(dup.to)) {
+    kept.to = dup.to;
+    kept.kind = dup.kind;
+  }
+}
+
+const KIND_LABEL = { task: 'Vazifa', send: 'Yuborish', review: 'Ko‘rib chiqish' };
+
+/** Vazifalar, «kim nimani yuboradi» va «kim nimani ko‘rib chiqadi» — bitta ro‘yxat, takrorlarsiz. */
+export function buildActions(a) {
+  const items = [
+    ...arr(a.tasks).map((t) => ({
+      kind: 'task',
+      title: t.title,
+      owner: t.owner,
+      to: '',
+      priority: t.priority,
+      deadline: t.deadline,
+      details: t.details,
+      time: t.time,
+    })),
+    ...arr(a.deliverables).map((d) => ({
+      kind: 'send',
+      title: d.item,
+      owner: d.from,
+      to: d.to,
+      priority: d.priority,
+      deadline: d.deadline,
+      details: '',
+      time: d.time,
+    })),
+    ...arr(a.reviews).map((r) => ({
+      kind: 'review',
+      title: r.what,
+      owner: r.who,
+      to: '',
+      priority: r.priority || 'P2',
+      deadline: r.deadline,
+      details: '',
+      time: r.time,
+    })),
+  ].sort(byPriority);
+  // «Ko'rib chiqish/tasdiqlash» — odatda boshqa odamning alohida ishi, uni vazifa bilan qo'shib yubormaymiz.
+  const sameFamily = (x, y) => (x.kind === 'review') === (y.kind === 'review');
+  return dedupe(items, (x) => x.title, mergeAction, sameFamily);
+}
+
+/** Har bir bo'lim ichidagi takroriy bandlarni olib tashlaydi (asl tahlil o'zgarmaydi). */
+export function compactAnalysis(a) {
+  return {
+    ...a,
+    key_takeaways: dedupe(arr(a.key_takeaways), String),
+    requirements: dedupe([...arr(a.requirements)].sort(byPriority), (r) => r.requirement),
+    decisions: dedupe(arr(a.decisions), (d) => d.decision),
+    open_questions: dedupe(arr(a.open_questions), (q) => q.question),
+    risks: dedupe(arr(a.risks), (r) => r.risk),
+    next_steps: dedupe(arr(a.next_steps), String),
+    topics: arr(a.topics).map((t) => ({ ...t, points: dedupe(arr(t.points), String) })),
+  };
+}
+
 // ---------- Slaydlar ----------
 export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
-  const a = analysis;
+  const a = compactAnalysis(analysis);
   const slides = [];
   const participants = arr(a.participants);
-  const tasks = [...arr(a.tasks)].sort(byPriority);
+  const actions = buildActions(a);
   let section = 0;
   const nextNo = () => pad2(++section);
 
@@ -265,21 +380,21 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   );
 
   // 3. Raqamlar
+  // Faqat suhbatda raqamlar (byudjet, narx, sana...) aytilgan bo'lsa — aks holda bu slayd keraksiz.
   const counts = [
     ['talablar', arr(a.requirements).length],
-    ['vazifalar', tasks.length],
-    ['shoshilinch (P1)', tasks.filter((t) => t.priority === 'P1').length],
-    ['yuboriladigan narsalar', arr(a.deliverables).length],
-    ['ko‘rib chiqish', arr(a.reviews).length],
+    ['ishlar', actions.length],
+    ['shoshilinch (P1)', actions.filter((t) => t.priority === 'P1').length],
     ['qarorlar', arr(a.decisions).length],
     ['ochiq savollar', arr(a.open_questions).length],
     ['risklar', arr(a.risks).length],
   ];
   const numbers = arr(a.key_numbers).slice(0, 6);
-  slides.push(
-    slide(
-      'story',
-      `<div class="story-left">
+  if (numbers.length >= 2)
+    slides.push(
+      slide(
+        'story',
+        `<div class="story-left">
   <div class="story-badge"><b>${esc(formatDuration(meeting.durationMs))}</b><span>suhbat davomiyligi</span></div>
   <div class="story-art art art-blue"><span>Suhbat<br>raqamlarda</span></div>
 </div>
@@ -293,8 +408,8 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   )}
   <div class="stat-pills">${counts.map(([l, n]) => `<div class="stat"><span>${esc(l)}</span><b>${n}</b></div>`).join('')}</div>
 </div>`,
-    ),
-  );
+      ),
+    );
 
   // 4. Ishtirokchilar
   if (participants.length) {
@@ -347,25 +462,6 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
 </div>`,
       ),
     );
-    const pages = chunk(arr(a.topics), 6);
-    pages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(pages.length > 1 ? `Nimalar muhokama qilindi — ${pi + 1}/${pages.length}` : 'Nimalar muhokama qilindi', no, 'MAVZULAR')}
-<div class="grid ${items.length > 4 ? 'g3' : 'g2'}">${items
-            .map(
-              (t) =>
-                `<div class="ocard"><h3>${esc(t.title)}${time(t.time)}</h3>${fitBox(
-                  `<p class="muted">${esc(t.summary)}</p><ul class="dots">${arr(t.points)
-                    .map((p) => `<li>${esc(p)}</li>`)
-                    .join('')}</ul>`,
-                )}</div>`,
-            )
-            .join('')}</div>`,
-        ),
-      );
-    });
   }
 
   // 7. Talablar — tomonlar bo'yicha ikkita katta karta
@@ -407,25 +503,32 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     });
   }
 
-  // 8. Kim nimani yuboradi
-  if (arr(a.deliverables).length) {
+  // 8. Kim nima qiladi — vazifalar, yuborish va ko'rib chiqish bitta ro'yxatda (takrorlarsiz)
+  if (actions.length) {
     const no = nextNo();
-    const pages = chunk([...arr(a.deliverables)].sort(byPriority), 6);
+    const pages = chunk(actions, 8);
+    let n = 0;
     pages.forEach((items, pi) => {
       slides.push(
         slide(
           'plain',
-          `${head(pages.length > 1 ? `Kim nimani yuborishi kerak — ${pi + 1}/${pages.length}` : 'Kim nimani yuborishi kerak', no, 'YUBORISH')}
+          `${head(pages.length > 1 ? `Kim nima qiladi — ${pi + 1}/${pages.length}` : 'Kim nima qiladi', no, 'VAZIFALAR')}
 <div class="sheet">${fitBox(
             items
-              .map(
-                (d) => `<div class="row flow">
-  <span class="pill line who">${esc(d.from)}</span><span class="arrow">${ARROW_R}</span><span class="pill solid who">${esc(d.to)}</span>
-  <div class="row-main"><b>${esc(d.item)}</b>${time(d.time)}</div>
-  ${pri(d.priority)}
-  <span class="pill soft due">${esc(d.deadline)}</span>
-</div>`,
-              )
+              .map((t) => {
+                const i = n++;
+                const who =
+                  t.kind === 'send' && filled(t.to)
+                    ? `<span class="name-pill sm">${avatar(t.owner, i)}${esc(t.owner)}</span><span class="arrow">${ARROW_R}</span><span class="pill solid who">${esc(t.to)}</span>`
+                    : `<span class="name-pill sm">${avatar(t.owner, i)}${esc(t.owner)}</span>`;
+                return `<div class="row task">
+  <span class="no sm">${pad2(i + 1)}</span>
+  <div class="row-main"><b>${esc(t.title)}</b><span>${esc(KIND_LABEL[t.kind])}${filled(t.details) ? ` · ${esc(t.details)}` : ''}${filled(t.time) ? ` · ${esc(t.time)}` : ''}</span></div>
+  ${pri(t.priority)}
+  ${who}
+  <span class="pill soft due">${esc(t.deadline)}</span>
+</div>`;
+              })
               .join(''),
           )}</div>`,
         ),
@@ -433,152 +536,80 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     });
   }
 
-  // 9. Kim nimani ko'rib beradi
-  if (arr(a.reviews).length) {
+  // 9. Qarorlar va ochiq savollar — ikkalasi sig'sa, bitta slaydda
+  const decisions = arr(a.decisions);
+  const questions = arr(a.open_questions);
+  if (decisions.length && questions.length && decisions.length <= 5 && questions.length <= 4) {
     const no = nextNo();
-    const pages = chunk(arr(a.reviews), 6);
-    pages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(pages.length > 1 ? `Kim nimani ko‘rib berishi kerak — ${pi + 1}/${pages.length}` : 'Kim nimani ko‘rib berishi kerak', no, 'KO‘RIB CHIQISH')}
-<div class="sheet">${fitBox(
-            items
-              .map(
-                (r, i) => `<div class="row flow">
-  <span class="name-pill sm">${avatar(r.who, i)}${esc(r.who)}</span>
-  <div class="row-main"><b>${esc(r.what)}</b>${time(r.time)}</div>
-  <span class="pill soft due">${esc(r.deadline)}</span>
-</div>`,
-              )
-              .join(''),
-          )}</div>`,
-        ),
-      );
-    });
-  }
-
-  // 10. Vazifalar
-  if (tasks.length) {
-    const no = nextNo();
-    const c = (p) => tasks.filter((t) => t.priority === p).length;
     slides.push(
       slide(
-        'case',
-        `<div class="case-top">
-  <div><h2>Vazifalar</h2><span class="ul">muhimlik bo‘yicha <i class="round sm">${ARROW}</i></span></div>
-  <span class="no giant">${no}</span>
-</div>
-<hr>
-<div class="tags"><span class="pill ghost">${tasks.length} ta vazifa</span><span class="pill ghost">P1 · shoshilinch — ${c('P1')}</span><span class="pill ghost">P2 · muhim — ${c('P2')}</span><span class="pill ghost">P3 · keyinroq — ${c('P3')}</span></div>
-<div class="case-cards">${tasks
-          .slice(0, 3)
-          .map(
-            (t, i) => `<div class="case-card">
-  <div class="case-card-h"><span class="no sm">${pad2(i + 1)}</span>${pri(t.priority)}</div>
-  ${fitBox(`<h3>${esc(t.title)}</h3>${filled(t.details) ? `<p class="muted">${esc(t.details)}</p>` : ''}`)}
-  <div class="case-card-f"><span class="name-pill sm">${avatar(t.owner, i)}${esc(t.owner)}</span><span class="pill soft">${esc(t.deadline)}</span></div>
-</div>`,
-          )
-          .join('')}</div>`,
-      ),
-    );
-
-    const pages = chunk(tasks, 6);
-    pages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(pages.length > 1 ? `Vazifalar ro‘yxati — ${pi + 1}/${pages.length}` : 'Vazifalar ro‘yxati', no, 'VAZIFALAR')}
-<div class="sheet">${fitBox(
-            items
-              .map(
-                (t, i) => `<div class="row task">
-  <span class="no sm">${pad2(pi * pages[0].length + i + 1)}</span>
-  <div class="row-main"><b>${esc(t.title)}</b>${filled(t.details) ? `<span>${esc(t.details)}</span>` : ''}</div>
-  ${pri(t.priority)}
-  <span class="name-pill sm">${avatar(t.owner, pi * pages[0].length + i)}${esc(t.owner)}</span>
-  <span class="pill soft due">${esc(t.deadline)}</span>
-</div>`,
-              )
-              .join(''),
-          )}</div>`,
-        ),
-      );
-    });
-
-    const byOwner = {};
-    for (const t of tasks) (byOwner[filled(t.owner) || 'Egasi belgilanmagan'] ||= []).push(t);
-    const owners = Object.entries(byOwner);
-    const ownerPages = chunk(owners, 3);
-    ownerPages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(ownerPages.length > 1 ? `Kim nima qiladi — ${pi + 1}/${ownerPages.length}` : 'Kim nima qiladi', no, 'MAS’ULLAR')}
-<div class="grid g3 tall">${items
-            .map(
-              ([owner, list], i) => `<div class="ocard owner">
-  <div class="owner-h">${avatar(owner, pi * 3 + i)}<h3>${esc(owner)}</h3><span class="pill line">${list.length} ta</span></div>
-  ${fitBox(
-    list
+        'plain',
+        `${head('Nimaga kelishildi, nima ochiq qoldi', no, 'QARORLAR')}
+<div class="duo">
+  <div class="bigcard soft"><h3>Qarorlar</h3>${fitBox(
+    decisions
       .map(
-        (t) =>
-          `<div class="mini">${pri(t.priority)}<b>${esc(t.title)}</b>${filled(t.deadline) ? `<span>${esc(t.deadline)}</span>` : ''}</div>`,
+        (d) =>
+          `<div class="req"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div><b>${esc(d.decision)}</b>${filled(d.time) ? `<span>${esc(d.time)}</span>` : ''}</div></div>`,
       )
       .join(''),
-  )}
+  )}</div>
+  <div class="bigcard beige"><h3>Ochiq savollar</h3>${fitBox(
+    questions
+      .map(
+        (q) =>
+          `<div class="req"><span class="pill line">?</span><div><b>${esc(q.question)}</b><span>javob beradi: ${esc(filled(q.who_answers) || 'belgilanmagan')}${filled(q.time) ? ` · ${esc(q.time)}` : ''}</span></div></div>`,
+      )
+      .join(''),
+  )}</div>
 </div>`,
-            )
-            .join('')}</div>`,
-        ),
-      );
-    });
-  }
+      ),
+    );
+  } else {
+    // 11. Qarorlar
+    if (arr(a.decisions).length) {
+      const no = nextNo();
+      const pages = chunk(arr(a.decisions), 6);
+      pages.forEach((items, pi) => {
+        slides.push(
+          slide(
+            'plain',
+            `${head(pages.length > 1 ? `Nimaga kelishildi — ${pi + 1}/${pages.length}` : 'Nimaga kelishildi', no, 'QARORLAR')}
+  <div class="sheet">${fitBox(
+    items
+      .map(
+        (d) =>
+          `<div class="row"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div class="row-main"><b class="reg">${esc(d.decision)}</b></div>${time(d.time)}</div>`,
+      )
+      .join(''),
+  )}</div>`,
+          ),
+        );
+      });
+    }
 
-  // 11. Qarorlar
-  if (arr(a.decisions).length) {
-    const no = nextNo();
-    const pages = chunk(arr(a.decisions), 6);
-    pages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(pages.length > 1 ? `Nimaga kelishildi — ${pi + 1}/${pages.length}` : 'Nimaga kelishildi', no, 'QARORLAR')}
-<div class="sheet">${fitBox(
-            items
-              .map(
-                (d) =>
-                  `<div class="row"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div class="row-main"><b class="reg">${esc(d.decision)}</b></div>${time(d.time)}</div>`,
-              )
-              .join(''),
-          )}</div>`,
-        ),
-      );
-    });
-  }
-
-  // 12. Ochiq savollar
-  if (arr(a.open_questions).length) {
-    const no = nextNo();
-    const pages = chunk(arr(a.open_questions), 4);
-    pages.forEach((items, pi) => {
-      slides.push(
-        slide(
-          'plain',
-          `${head(pages.length > 1 ? `Javob kutilayotgan savollar — ${pi + 1}/${pages.length}` : 'Javob kutilayotgan savollar', no, 'OCHIQ SAVOLLAR')}
-<div class="grid g2">${items
-            .map(
-              (q, i) => `<div class="ocard q">
-  <span class="qmark">?</span>
-  ${fitBox(`<h3>${esc(q.question)}</h3>`)}
-  <div class="q-f"><span class="muted">javob beradi</span><span class="name-pill sm">${avatar(q.who_answers, pi * 4 + i)}${esc(q.who_answers)}</span>${time(q.time)}</div>
-</div>`,
-            )
-            .join('')}</div>`,
-        ),
-      );
-    });
+    // 12. Ochiq savollar
+    if (arr(a.open_questions).length) {
+      const no = nextNo();
+      const pages = chunk(arr(a.open_questions), 4);
+      pages.forEach((items, pi) => {
+        slides.push(
+          slide(
+            'plain',
+            `${head(pages.length > 1 ? `Javob kutilayotgan savollar — ${pi + 1}/${pages.length}` : 'Javob kutilayotgan savollar', no, 'OCHIQ SAVOLLAR')}
+  <div class="grid g2">${items
+    .map(
+      (q, i) => `<div class="ocard q">
+    <span class="qmark">?</span>
+    ${fitBox(`<h3>${esc(q.question)}</h3>`)}
+    <div class="q-f"><span class="muted">javob beradi</span><span class="name-pill sm">${avatar(q.who_answers, pi * 4 + i)}${esc(q.who_answers)}</span>${time(q.time)}</div>
+  </div>`,
+    )
+    .join('')}</div>`,
+          ),
+        );
+      });
+    }
   }
 
   // 13. Risklar
@@ -974,12 +1005,18 @@ const SCRIPT = `
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(boot);else boot();
 })();`;
 
+// Slaydlar tuzilishi o'zgarganda oshiriladi: server ishga tushganda eski prezentatsiyalar
+// saqlangan analysis.json'dan qayta yig'iladi (Claude'ga qayta so'rov yuborilmaydi).
+export const LAYOUT_VERSION = 2;
+export const LAYOUT_MARK = `<meta name="suhbat-layout" content="${LAYOUT_VERSION}">`;
+
 export function renderPresentation(analysis, meeting, options = {}) {
   const slides = buildSlides(analysis, meeting, options);
   return `<!doctype html>
 <html lang="uz">
 <head>
 <meta charset="utf-8">
+${LAYOUT_MARK}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(analysis.title || 'Suhbat tahlili')}</title>
 <style>${CSS}${DISPLAY_RULES}</style>

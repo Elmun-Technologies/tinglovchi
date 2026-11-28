@@ -36,7 +36,7 @@ const {
   meetingFile,
   isValidMeetingId,
 } = await import('./lib/store.mjs');
-const { processMeeting, transcribeSegment, isProcessing, whenIdle, DEMO } =
+const { processMeeting, transcribeSegment, isProcessing, whenIdle, DEMO, refreshPresentation } =
   await import('./lib/pipeline.mjs');
 const { renderPresentation } = await import('./lib/presentation.mjs');
 const { checkStt, sttConfig, providerLabel } = await import('./lib/stt.mjs');
@@ -542,6 +542,13 @@ async function recover() {
     } else if (meeting.status === 'processing') {
       for (const seg of meeting.segments) if (seg.stt === 'running') seg.stt = 'pending';
       processMeeting(meeting.id);
+    } else {
+      try {
+        if (await refreshPresentation(meeting))
+          console.log(`[${meeting.id}] prezentatsiya yangi tartibda qayta yig‘ildi`);
+      } catch (err) {
+        console.warn(`[${meeting.id}] prezentatsiyani qayta yig‘ib bo‘lmadi:`, err.message);
+      }
     }
   }
 }

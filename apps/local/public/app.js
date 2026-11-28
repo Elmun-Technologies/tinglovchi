@@ -93,7 +93,28 @@ const rec = {
   analyser: null,
   silentSince: 0,
   stopping: false,
+  reconnecting: false,
+  mutedAt: 0, // telefon orqaga o'tib, mikrofon vaqtincha o'chgan payt
 };
+
+// Telefonlar: sahifa orqada (boshqa ilova, ekran o'chgan) turganda brauzer mikrofonni to'xtatishi mumkin.
+// Bunday paytda mikrofonni qayta olish imkonsiz — foydalanuvchi qaytgach yozuvni o'zimiz tiklaymiz.
+const IS_IOS =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_MOBILE = IS_IOS || /Android|Mobi/i.test(navigator.userAgent);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function whenVisible() {
+  if (document.visibilityState === 'visible') return Promise.resolve();
+  return new Promise((resolve) => {
+    const on = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', on);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', on);
+  });
+}
 
 const elapsedMs = () =>
   rec.accumulatedMs + (rec.paused || !rec.resumedAt ? 0 : performance.now() - rec.resumedAt);
@@ -249,16 +270,55 @@ async function getStream() {
 function watchTrack() {
   const track = rec.stream.getAudioTracks()[0];
   if (!track) return;
-  track.onended = async () => {
-    if (!rec.active || rec.stopping) return;
-    // Mikrofon uzildi (masalan, quloqchin chiqarildi) — boshqa mikrofon bilan davom etamiz.
-    banner('Mikrofon uzildi — qayta ulanilmoqda…', { error: true });
+  track.onended = () => {
+    if (rec.active && !rec.stopping) reconnectMic();
+  };
+  // Telefon orqaga o'tganda mikrofon «o'chadi» (muted), qaytganda yana yoqiladi — uzilishni aytib qo'yamiz.
+  track.onmute = () => {
+    if (rec.active && !rec.paused) rec.mutedAt = performance.now();
+  };
+  track.onunmute = () => {
+    if (!rec.mutedAt) return;
+    const gap = performance.now() - rec.mutedAt;
+    rec.mutedAt = 0;
+    if (rec.active && gap > 3000) reportGap(gap);
+  };
+}
+
+function reportGap(gapMs) {
+  if (rec.uploadFailing) return;
+  banner(
+    `Telefon boshqa ilovaga o‘tgan yoki ekran o‘chgan paytda yozuv taxminan ${fmtDuration(gapMs)} to‘xtab qoldi. Hozir yozuv davom etmoqda.`,
+    { error: true, action: { label: 'Tushunarli', onClick: () => banner(null) } },
+  );
+}
+
+// Mikrofon uzildi (quloqchin chiqarildi, telefon orqaga o'tdi...) — yangi mikrofon bilan davom etamiz.
+// Sahifa orqada bo'lsa, foydalanuvchi qaytishini kutamiz; topilmasa — har 5 soniyada qayta urinamiz.
+async function reconnectMic() {
+  if (rec.reconnecting) return;
+  rec.reconnecting = true;
+  const old = rec.recorder;
+  const lostAt = performance.now();
+  banner('Mikrofon uzildi — qayta ulanilmoqda…', { error: true });
+  let wake = null;
+  for (let attempt = 0; rec.active && !rec.stopping; attempt++) {
+    await whenVisible();
+    if (!rec.active || rec.stopping) break;
     try {
-      const old = rec.recorder;
-      rec.stream = await getStream();
+      const stream = await getStream();
+      rec.stream?.getTracks().forEach((t) => t.stop());
+      rec.stream = stream;
       watchTrack();
       rec.audioCtx?.close().catch(() => {});
       startMeter();
+      if (rec.micLost) {
+        rec.micLost = false;
+        rec.paused = false;
+        rec.resumedAt = performance.now();
+        setPausedUi(false);
+        $('btn-pause').hidden = false;
+      }
       startSegment();
       if (old.state !== 'inactive') old.stop();
       else
@@ -267,21 +327,36 @@ function watchTrack() {
             method: 'POST',
           }),
         );
-      banner(null);
-    } catch {
-      // Yozuv to'xtadi: soatni ham to'xtatamiz, shunda davomiylik haqiqiy yozilgan vaqtga teng bo'ladi.
-      rec.accumulatedMs = elapsedMs();
-      rec.paused = true;
-      rec.micLost = true;
-      setPausedUi(true);
-      $('rec-label').textContent = 'Mikrofon uzildi — yozilmayapti';
-      $('btn-pause').hidden = true;
+      acquireWakeLock();
+      const gap = performance.now() - lostAt;
+      if (gap > 10000) reportGap(gap);
+      else banner(null);
+      break;
+    } catch (err) {
+      if (attempt === 0) {
+        // Yozuv to'xtadi: soatni ham to'xtatamiz, shunda davomiylik haqiqiy yozilgan vaqtga teng bo'ladi.
+        rec.accumulatedMs = elapsedMs();
+        rec.paused = true;
+        rec.micLost = true;
+        setPausedUi(true);
+        $('rec-label').textContent = 'Mikrofon uzildi — yozilmayapti';
+        $('btn-pause').hidden = true;
+      }
+      const denied = err?.name === 'NotAllowedError';
       banner(
-        'Mikrofon topilmadi. Shu paytgacha yozilgan qism saqlangan — STOP bosib tahlil qilishingiz mumkin.',
-        { error: true },
+        denied
+          ? 'Mikrofonga ruxsat yo‘q. Shu paytgacha yozilgan qism saqlangan. Ruxsat bering va «Qayta ulash»ni bosing — yoki STOP bosib tahlil qiling.'
+          : 'Mikrofon topilmadi. Shu paytgacha yozilgan qism saqlangan. Qayta ulanishga urinyapmiz — yoki STOP bosib tahlil qiling.',
+        { error: true, action: { label: 'Qayta ulash', onClick: () => wake?.() } },
       );
+      // Ruxsat berilmagan bo'lsa — tugma bosilishini kutamiz; aks holda 5 soniyadan keyin o'zimiz urinamiz.
+      await new Promise((resolve) => {
+        wake = resolve;
+        if (!denied) sleep(5000).then(resolve);
+      });
     }
-  };
+  }
+  rec.reconnecting = false;
 }
 
 async function startRecording() {
@@ -320,8 +395,14 @@ async function startRecording() {
       uploadFailing: false,
       silentSince: 0,
       micLost: false,
+      reconnecting: false,
+      mutedAt: 0,
     });
     $('btn-pause').hidden = false;
+    if (IS_MOBILE)
+      $('rec-note').textContent = IS_IOS
+        ? 'iPhone: ekran yoniq tursin va boshqa ilovaga o‘tmang — Safari orqada turganda mikrofonni to‘xtatadi. Qaytsangiz, yozuv o‘zi davom etadi.'
+        : 'Telefon: shu sahifa ochiq tursin. Boshqa ilovaga o‘tsangiz, yozuv to‘xtashi mumkin — qaytganingizda o‘zi davom etadi.';
     currentId = meeting.id;
     watchTrack();
     startMeter();
@@ -397,7 +478,12 @@ async function stopRecording() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (rec.active && document.visibilityState === 'visible') acquireWakeLock();
+  if (!rec.active || rec.stopping || document.visibilityState !== 'visible') return;
+  acquireWakeLock();
+  // Orqada turganda brauzer mikrofonni yoki yozuvchini to'xtatgan bo'lsa — darhol tiklaymiz.
+  const track = rec.stream?.getAudioTracks()[0];
+  const dead = !track || track.readyState === 'ended' || rec.recorder?.state === 'inactive';
+  if (dead && !rec.paused && !rec.reconnecting) reconnectMic();
 });
 window.addEventListener('beforeunload', (e) => {
   if (rec.active) {

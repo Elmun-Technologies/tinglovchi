@@ -124,7 +124,8 @@ test('to‘liq oqim: yozuv bo‘laklari → tugatish → transkript, tahlil va p
   assert.ok(done.title);
 
   const html = await (await fetch(`${BASE}/m/${id}/presentation.html`)).text();
-  assert.ok(html.includes('Kim nimani yuborishi kerak'));
+  assert.ok(html.includes('Kim nima qiladi'));
+  assert.ok(html.includes('suhbat-layout'));
   const transcript = await (await fetch(`${BASE}/m/${id}/transcript.txt`)).text();
   assert.match(transcript, /^\[00:00:01\] Q1\/S1: Assalomu alaykum/);
   assert.match(transcript, /\[00:00:1\d\] Q2\/S1: /); // ikkinchi bo'lak vaqti 10 soniyaga surilgan
@@ -133,6 +134,14 @@ test('to‘liq oqim: yozuv bo‘laklari → tugatish → transkript, tahlil va p
 
   // Yozuv tugagach yangi parcha qabul qilinmaydi
   assert.equal((await chunk(id, 3, 0)).status, 409);
+
+  // Eski tartibdagi prezentatsiya server qayta ishga tushganda saqlangan tahlildan qayta yig'iladi
+  const file = path.join(dataDir, 'suhbatlar', id, 'presentation.html');
+  fs.writeFileSync(file, '<html>eski prezentatsiya</html>');
+  await stopServer();
+  await startServer();
+  const fresh = await (await fetch(`${BASE}/m/${id}/presentation.html`)).text();
+  assert.ok(fresh.includes('suhbat-layout'));
 });
 
 test('yozuv paytida dastur o‘chib qolsa: audio saqlanib qoladi va qayta ishga tushgach tahlil qilinadi', async () => {
