@@ -50,6 +50,7 @@ const { checkStt, sttConfig, providerLabel } = await import('./lib/stt.mjs');
 const { checkAnthropic } = await import('./lib/analyze.mjs');
 const { DEMO_ANALYSIS } = await import('./lib/demo.mjs');
 const { createAuth } = await import('./lib/auth.mjs');
+const { createUsers, UserError } = await import('./lib/users.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -60,6 +61,10 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 let publicOrigin = null;
 let publicHost = null;
 let auth = null;
+let users = null;
+const ADMIN_USER = (process.env.SUHBAT_ADMIN_USER || 'admin').trim().toLowerCase();
+// Lokal rejimda (shu kompyuterda) bitta foydalanuvchi bor va u hamma narsaga ega.
+const LOCAL_USER = { username: ADMIN_USER, name: '', admin: true };
 function fatal(msg) {
   console.error(`\n  XATO: ${msg}\n`);
   process.exit(1);
@@ -75,8 +80,11 @@ if (SERVER_MODE) {
   const password = process.env.SUHBAT_PASSWORD || '';
   if (password.length < 10)
     fatal('Server rejimida SUHBAT_PASSWORD kamida 10 belgidan iborat bo‘lishi shart.');
+  users = createUsers({ dataDir: DATA_DIR, reserved: [ADMIN_USER] });
   auth = createAuth({
     password,
+    adminUser: ADMIN_USER,
+    users,
     dataDir: DATA_DIR,
     secure: publicOrigin.startsWith('https://'),
     trustProxy: process.env.SUHBAT_TRUST_PROXY === '1',
@@ -179,7 +187,11 @@ const PUBLIC_ASSETS = /^\/(style\.css|login\.html|fonts\/[a-z0-9-]+\.woff2)$/;
 async function handleAuth(req, res, url) {
   if (url.pathname === '/api/login' && req.method === 'POST') {
     const body = await readJson(req);
-    const result = auth.login(req, typeof body.password === 'string' ? body.password : '');
+    const result = await auth.login(
+      req,
+      typeof body.username === 'string' ? body.username : '',
+      typeof body.password === 'string' ? body.password : '',
+    );
     if (!result.ok) send(res, result.status, { error: result.error });
     else send(res, 200, { ok: true }, { 'Set-Cookie': result.cookie });
     return true;
@@ -188,7 +200,8 @@ async function handleAuth(req, res, url) {
     send(res, 200, { ok: true }, { 'Set-Cookie': auth.logoutCookie() });
     return true;
   }
-  if (auth.isAuthenticated(req)) return false;
+  req.user = auth.identify(req);
+  if (req.user) return false;
   if (url.pathname.startsWith('/api/')) {
     send(res, 401, { error: 'Avval tizimga kiring' });
     return true;
@@ -203,9 +216,13 @@ async function handleAuth(req, res, url) {
   return true;
 }
 
+const ownerOf = (m) => m.owner || ADMIN_USER; // eski suhbatlar administratorniki
+const canAccess = (user, m) => user.admin || ownerOf(m) === user.username;
+
 function publicMeeting(m) {
   return {
     id: m.id,
+    owner: ownerOf(m),
     createdAt: m.createdAt,
     status: m.status,
     source: m.source,
@@ -225,9 +242,10 @@ function publicMeeting(m) {
   };
 }
 
-function publicSettings() {
+function publicSettings(user = LOCAL_USER) {
   const s = readSettings();
   return {
+    me: { username: user.username, name: user.name, admin: user.admin },
     hasAnthropic: Boolean(s.anthropicApiKey) || DEMO,
     hasElevenlabs: Boolean(s.elevenlabsApiKey) || DEMO,
     hasVoicelab: Boolean(s.voicelabApiKey) || DEMO,
@@ -323,6 +341,7 @@ async function handleUpload(req, res, url) {
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
   const meeting = await createMeeting({
+    owner: req.user.username,
     source: 'upload',
     status: 'processing',
     note: name.slice(0, 200),
@@ -359,19 +378,56 @@ async function handleUpload(req, res, url) {
   send(res, 200, { meeting: publicMeeting(meeting) });
 }
 
+function requireAdmin(req) {
+  if (!req.user.admin) throw new HttpError(403, 'Bu amal faqat administrator uchun');
+}
+
+/** Xodimlar: faqat administrator, faqat server rejimida. */
+async function handleUsers(req, res, parts) {
+  requireAdmin(req);
+  if (!users) throw new HttpError(404, 'Xodimlar faqat server rejimida bor');
+  try {
+    if (parts.length === 2 && req.method === 'GET') return send(res, 200, { users: users.list() });
+    if (parts.length === 2 && req.method === 'POST') {
+      const body = await readJson(req);
+      const user = await users.add(body);
+      return send(res, 200, { user });
+    }
+    const username = parts[2];
+    if (parts.length === 3 && req.method === 'DELETE') {
+      await users.remove(username);
+      return send(res, 200, { ok: true });
+    }
+    if (parts.length === 4 && parts[3] === 'password' && req.method === 'POST') {
+      const body = await readJson(req);
+      await users.setPassword(username, body.password);
+      return send(res, 200, { ok: true });
+    }
+  } catch (err) {
+    if (err instanceof UserError) throw new HttpError(err.status, err.message);
+    throw err;
+  }
+  throw new HttpError(404, 'Topilmadi');
+}
+
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const m = req.method;
 
   if (parts[1] === 'state' && m === 'GET') {
-    const meetings = await listMeetings();
-    return send(res, 200, { settings: publicSettings(), meetings: meetings.map(publicMeeting) });
+    const meetings = (await listMeetings()).filter((m) => canAccess(req.user, m));
+    return send(res, 200, {
+      settings: publicSettings(req.user),
+      meetings: meetings.map(publicMeeting),
+    });
   }
   if (parts[1] === 'settings' && m === 'POST') {
+    requireAdmin(req);
     await saveSettings(await readJson(req));
-    return send(res, 200, { settings: publicSettings() });
+    return send(res, 200, { settings: publicSettings(req.user) });
   }
   if (parts[1] === 'check' && m === 'POST') {
+    requireAdmin(req);
     // Ikkala xizmatga juda qisqa haqiqiy so'rov yuborib, kalitlar ishlashini tekshiradi.
     const s = readSettings();
     if (DEMO)
@@ -385,10 +441,14 @@ async function api(req, res, url) {
       anthropic,
     });
   }
+  if (parts[1] === 'users') return handleUsers(req, res, parts);
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
-    const meeting = await createMeeting({ note: String(body.note || '').slice(0, 500) });
+    const meeting = await createMeeting({
+      owner: req.user.username,
+      note: String(body.note || '').slice(0, 500),
+    });
     return send(res, 200, { meeting: publicMeeting(meeting) });
   }
 
@@ -397,6 +457,7 @@ async function api(req, res, url) {
     const meeting = await loadMeeting(parts[2]).catch(() => {
       throw new HttpError(404, 'Suhbat topilmadi');
     });
+    if (!canAccess(req.user, meeting)) throw new HttpError(404, 'Suhbat topilmadi');
     const action = parts[3];
     if (!action && m === 'GET') return send(res, 200, { meeting: publicMeeting(meeting) });
     if (!action && m === 'DELETE') {
@@ -477,6 +538,7 @@ async function route(req, res) {
   assertAllowed(req);
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (auth && (await handleAuth(req, res, url))) return;
+  if (!auth) req.user = LOCAL_USER;
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD')
     throw new HttpError(405, 'Ruxsat etilmagan usul');
@@ -493,6 +555,8 @@ async function route(req, res) {
   if (mm) {
     if (!isValidMeetingId(mm[1]) || !MEETING_FILES.has(mm[2]))
       throw new HttpError(404, 'Topilmadi');
+    const owned = await loadMeeting(mm[1]).catch(() => null);
+    if (!owned || !canAccess(req.user, owned)) throw new HttpError(404, 'Topilmadi');
     return serveFile(
       res,
       meetingFile(mm[1], mm[2]),
@@ -504,7 +568,8 @@ async function route(req, res) {
   if (am) {
     if (!isValidMeetingId(am[1])) throw new HttpError(404, 'Topilmadi');
     const meeting = await loadMeeting(am[1]).catch(() => null);
-    const seg = meeting?.segments.find((s) => s.file === am[2]);
+    if (!meeting || !canAccess(req.user, meeting)) throw new HttpError(404, 'Topilmadi');
+    const seg = meeting.segments.find((s) => s.file === am[2]);
     if (!seg) throw new HttpError(404, 'Topilmadi');
     return serveFile(
       res,

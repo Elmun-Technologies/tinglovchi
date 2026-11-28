@@ -180,6 +180,36 @@
           </button>
         </div>
       </form>
+      <div id="users-box" class="users-box" hidden>
+        <h3>Xodimlar</h3>
+        <p class="hint left">
+          Har bir xodim o‘z logini bilan kiradi va faqat o‘z suhbatlarini ko‘radi. Administrator
+          hammasini ko‘radi.
+        </p>
+        <div id="users-list" class="users-list"></div>
+        <form id="user-form" class="user-form">
+          <input
+            name="username"
+            type="text"
+            placeholder="Login (masalan: dilnoza)"
+            required
+            autocapitalize="none"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <input name="name" type="text" placeholder="Ismi" autocomplete="off" />
+          <input
+            name="password"
+            type="password"
+            placeholder="Vaqtinchalik parol (kamida 8 belgi)"
+            required
+            minlength="8"
+            autocomplete="new-password"
+          />
+          <button type="submit" class="primary small">Xodim qo‘shish</button>
+        </form>
+        <p id="users-err" class="login-err" hidden></p>
+      </div>
     </dialog>
 
     <script src="app.js" type="module"></script>

@@ -665,6 +665,9 @@ async function refresh() {
     return;
   }
   $('btn-logout').hidden = !settings.serverMode;
+  const me = settings.me;
+  $('btn-settings').hidden = Boolean(me && !me.admin);
+  $('btn-logout').textContent = me && !me.admin ? `Chiqish · ${me.name || me.username}` : 'Chiqish';
   if (settings.serverMode)
     $('rec-note').textContent =
       'Audio har 5 soniyada serverga yuborilmoqda. Bu sahifani yopmang va kompyuterni uxlatmang.';
@@ -711,7 +714,11 @@ function renderHistory() {
     title.append(tag);
     const meta = document.createElement('div');
     meta.className = 'item-meta';
-    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost)}`;
+    const who =
+      settings?.me?.admin && settings.serverMode && m.owner !== settings.me.username
+        ? ` · ${m.owner}`
+        : '';
+    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost)}${who}`;
     const actions = document.createElement('div');
     actions.className = 'item-actions';
     const link = (label, href) => {
@@ -815,8 +822,93 @@ function openSettings() {
   $('data-dir').textContent = settings
     ? `Yozuvlar va tahlillar shu papkada saqlanadi: ${settings.dataDir}`
     : '';
+  $('users-box').hidden = !(settings?.serverMode && settings?.me?.admin);
+  if (!$('users-box').hidden) loadUsers();
   $('settings').showModal();
 }
+
+// ---------------------------------------------------------------- Xodimlar (administrator)
+function usersError(msg) {
+  $('users-err').textContent = msg || '';
+  $('users-err').hidden = !msg;
+}
+
+async function loadUsers() {
+  try {
+    const { users } = await api('/api/users');
+    const list = $('users-list');
+    list.replaceChildren();
+    if (!users.length) {
+      const empty = document.createElement('p');
+      empty.className = 'hint left';
+      empty.textContent = 'Hozircha xodim yo‘q.';
+      list.append(empty);
+    }
+    for (const u of users) {
+      const row = document.createElement('div');
+      row.className = 'user-row';
+      const label = document.createElement('span');
+      label.textContent = u.name ? `${u.name} (${u.username})` : u.username;
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'ghost';
+      reset.textContent = 'Yangi parol';
+      reset.onclick = async () => {
+        const password = window.prompt(`${u.username} uchun yangi parol (kamida 8 belgi):`);
+        if (!password) return;
+        usersError('');
+        try {
+          await api(`/api/users/${encodeURIComponent(u.username)}/password`, {
+            method: 'POST',
+            json: { password },
+          });
+          banner(`${u.username} paroli almashtirildi. U qayta kirishi kerak.`);
+        } catch (e) {
+          usersError(e.message);
+        }
+      };
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ghost';
+      remove.textContent = 'O‘chirish';
+      remove.onclick = async () => {
+        if (
+          !window.confirm(
+            `${u.username} o‘chirilsinmi? U tizimga kira olmaydi. Uning suhbatlari saqlanib qoladi va faqat sizga ko‘rinadi.`,
+          )
+        )
+          return;
+        usersError('');
+        try {
+          await api(`/api/users/${encodeURIComponent(u.username)}`, { method: 'DELETE' });
+          loadUsers();
+        } catch (e) {
+          usersError(e.message);
+        }
+      };
+      row.append(label, reset, remove);
+      list.append(row);
+    }
+  } catch (e) {
+    usersError(e.message);
+  }
+}
+
+$('user-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  usersError('');
+  try {
+    await api('/api/users', {
+      method: 'POST',
+      json: { username: f.username.value, name: f.name.value, password: f.password.value },
+    });
+    f.reset();
+    loadUsers();
+  } catch (err) {
+    usersError(err.message);
+  }
+});
 
 function setCheck(id, label, result) {
   const el = $(id);

@@ -539,3 +539,34 @@ dialog select:focus {
   color: #d63b1a;
   margin: 0;
 }
+
+.users-box {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+.users-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+}
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.user-row span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.user-form {
+  display: grid;
+  gap: 0.5rem;
+}
+.user-form input {
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  font: inherit;
+}
