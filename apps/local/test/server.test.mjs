@@ -159,6 +159,16 @@ test('to‘liq oqim: yozuv bo‘laklari → tugatish → transkript, tahlil va p
   const { meeting: withCost } = await (await fetch(`${BASE}/api/meetings/${id}`)).json();
   assert.equal(withCost.cost.usd, 6); // 1M×$4 + 0.1M×$20
   assert.equal(withCost.cost.runs, 1);
+
+  // Qayta tahlil: tayyor suhbat yana tahlil qilinadi, eski tahlil nusxasi qoladi
+  assert.equal((await post(`/api/meetings/${id}/retry`)).status, 200);
+  const again = await waitFor(id, 'ready');
+  assert.equal(again.segments, 2);
+  assert.ok(fs.existsSync(path.join(dir, 'analysis.prev.json')));
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(dir, 'analysis.prev.json'), 'utf8'))._usage.input_tokens,
+    1_000_000,
+  );
 });
 
 test('yozuv paytida dastur o‘chib qolsa: audio saqlanib qoladi va qayta ishga tushgach tahlil qilinadi', async () => {
