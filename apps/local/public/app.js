@@ -56,6 +56,10 @@ const fmtClock = (ms) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
 };
+const fmtCost = (c) =>
+  c && typeof c.usd === 'number'
+    ? ` · Claude ≈ $${c.usd.toFixed(2)}${c.runs > 1 ? ` (${c.runs} marta)` : ''}`
+    : '';
 const fmtDuration = (ms) => {
   if (ms > 0 && ms < 60000) return `${Math.max(1, Math.round(ms / 1000))} soniya`;
   const min = Math.round(ms / 60000);
@@ -707,7 +711,7 @@ function renderHistory() {
     title.append(tag);
     const meta = document.createElement('div');
     meta.className = 'item-meta';
-    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}`;
+    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost)}`;
     const actions = document.createElement('div');
     actions.className = 'item-actions';
     const link = (label, href) => {

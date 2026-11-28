@@ -145,3 +145,9 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
   `http://localhost:4780` (Chrome `--use-fake-device-for-media-stream` bilan mikrofonsiz ham yozadi).
 - Foydalanuvchi bilan muloqot — o‘zbek tilida; foydalanuvchi matni (UI, slaydlar, xatolar) ham o‘zbekcha.
 - **Kalit va parollarni hech qachon chatga, issue’ga yoki commit’ga yozmang.**
+
+## Sarf hisobi va so'zlovchi nomlari (2026-11-28)
+- `lib/cost.mjs` — `analysis._usage` dan Claude narxi (USD). Narxlar jadvali `PRICES` (Opus 5.5: $4/$20 million token). Ro'yxatda yo'q model → `usd: null`, kartada ko'rsatilmaydi.
+- `meeting.cost = {usd, inputTokens, outputTokens, runs}`; qayta tahlilda `addCost` ustiga qo'shadi. Eski tayyor suhbatlar uchun `backfillCost` (server ishga tushganda).
+- Eslatma: sarf faqat Claude tahlili. STT (VoiceLab/ElevenLabs) narxi hisoblanmaydi.
+- `lib/speakers.mjs` — tahlildagi `participants[].speaker_labels` bo'yicha transkriptda `Q1/S1:` → `Ism (Q1/S1):`. Belgi ikki xil odamga berilgan bo'lsa tegilmaydi.

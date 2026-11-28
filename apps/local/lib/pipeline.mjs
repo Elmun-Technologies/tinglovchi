@@ -1,5 +1,7 @@
 // Suhbatni qayta ishlash zanjiri: audio bo'laklar → transkript → tahlil → prezentatsiya.
 import fsp from 'node:fs/promises';
+import { costFromAnalysis, addCost } from './cost.mjs';
+import { applySpeakerNames } from './speakers.mjs';
 import { loadMeeting, saveMeeting, meetingFile, readSettings } from './store.mjs';
 import { transcribeWith, wordsToUtterances } from './stt.mjs';
 import { analyzeTranscript } from './analyze.mjs';
@@ -180,6 +182,10 @@ async function run(meetingId) {
           onProgress: (msg) => setStage(meeting, msg).catch(() => {}),
         });
     await fsp.writeFile(meetingFile(meetingId, 'analysis.json'), JSON.stringify(analysis, null, 2));
+    await fsp.writeFile(
+      meetingFile(meetingId, 'transcript.txt'),
+      applySpeakerNames(transcript, analysis.participants) + '\n',
+    );
 
     await setStage(meeting, 'Prezentatsiya tayyorlanmoqda');
     await renderOutputs(meeting, analysis);
@@ -190,6 +196,7 @@ async function run(meetingId) {
       p1: (analysis.tasks || []).filter((t) => t.priority === 'P1').length,
       requirements: (analysis.requirements || []).length,
     };
+    meeting.cost = addCost(meeting.cost, costFromAnalysis(analysis));
     meeting.status = 'ready';
     await setStage(meeting, null, { readyAt: new Date().toISOString() });
   } catch (err) {
@@ -206,6 +213,20 @@ export async function renderOutputs(meeting, analysis) {
     renderPresentation(analysis, meeting),
   );
   await fsp.writeFile(meetingFile(meeting.id, 'xulosa.md'), renderMarkdown(analysis, meeting));
+}
+
+/** Narx hisobi qo'shilishidan oldingi tayyor suhbatlar uchun sarfni analysis.json dan to'ldiradi. */
+export async function backfillCost(meeting) {
+  if (meeting.status !== 'ready' || meeting.cost !== undefined) return false;
+  let analysis;
+  try {
+    analysis = JSON.parse(await fsp.readFile(meetingFile(meeting.id, 'analysis.json'), 'utf8'));
+  } catch {
+    return false;
+  }
+  meeting.cost = costFromAnalysis(analysis);
+  await saveMeeting(meeting);
+  return true;
 }
 
 /** Eski tartibda yig'ilgan prezentatsiyani saqlangan tahlildan qayta yig'adi. true — yangilandi. */

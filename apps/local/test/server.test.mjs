@@ -127,7 +127,7 @@ test('to‘liq oqim: yozuv bo‘laklari → tugatish → transkript, tahlil va p
   assert.ok(html.includes('Kim nima qiladi'));
   assert.ok(html.includes('suhbat-layout'));
   const transcript = await (await fetch(`${BASE}/m/${id}/transcript.txt`)).text();
-  assert.match(transcript, /^\[00:00:01\] Q1\/S1: Assalomu alaykum/);
+  assert.match(transcript, /^\[00:00:01\] Sardor \(Q1\/S1\): Assalomu alaykum/);
   assert.match(transcript, /\[00:00:1\d\] Q2\/S1: /); // ikkinchi bo'lak vaqti 10 soniyaga surilgan
   assert.equal((await fetch(`${BASE}/m/${id}/xulosa.md`)).status, 200);
   assert.equal((await fetch(`${BASE}/m/${id}/meeting.json`)).status, 404); // faqat ruxsat etilgan fayllar
@@ -142,6 +142,23 @@ test('to‘liq oqim: yozuv bo‘laklari → tugatish → transkript, tahlil va p
   await startServer();
   const fresh = await (await fetch(`${BASE}/m/${id}/presentation.html`)).text();
   assert.ok(fresh.includes('suhbat-layout'));
+
+  // Narx hisobi qo'shilishidan oldingi suhbat: sarf saqlangan tahlildan to'ldiriladi
+  const dir = path.join(dataDir, 'suhbatlar', id);
+  const aFile = path.join(dir, 'analysis.json');
+  const mFile = path.join(dir, 'meeting.json');
+  const analysis = JSON.parse(fs.readFileSync(aFile, 'utf8'));
+  analysis._model = 'claude-opus-5-5';
+  analysis._usage = { input_tokens: 1_000_000, output_tokens: 100_000 };
+  fs.writeFileSync(aFile, JSON.stringify(analysis));
+  const saved = JSON.parse(fs.readFileSync(mFile, 'utf8'));
+  delete saved.cost;
+  fs.writeFileSync(mFile, JSON.stringify(saved));
+  await stopServer();
+  await startServer();
+  const { meeting: withCost } = await (await fetch(`${BASE}/api/meetings/${id}`)).json();
+  assert.equal(withCost.cost.usd, 6); // 1M×$4 + 0.1M×$20
+  assert.equal(withCost.cost.runs, 1);
 });
 
 test('yozuv paytida dastur o‘chib qolsa: audio saqlanib qoladi va qayta ishga tushgach tahlil qilinadi', async () => {
