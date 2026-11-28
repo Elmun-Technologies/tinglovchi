@@ -746,6 +746,26 @@ function renderHistory() {
         }),
       );
     }
+    if (m.status === 'ready') {
+      actions.append(
+        button('Qayta tahlil', async () => {
+          if (
+            !window.confirm(
+              'Suhbat Claude orqali qaytadan tahlil qilinadi. Hozirgi prezentatsiya va xulosa yangisi bilan almashadi ' +
+                '(eski tahlil nusxasi serverda saqlanadi). Har safar taxminan $0.4 sarflanadi. Davom etilsinmi?',
+            )
+          )
+            return;
+          try {
+            await api(`/api/meetings/${m.id}/retry`, { method: 'POST' });
+            $('history').hidden = true;
+            watch(m.id);
+          } catch (e) {
+            banner(e.message, { error: true });
+          }
+        }),
+      );
+    }
     (m.audio || []).forEach((a, i, all) =>
       actions.append(
         link(all.length > 1 ? `Audio ${i + 1}` : 'Audio', `/m/${m.id}/audio/${a.file}`),

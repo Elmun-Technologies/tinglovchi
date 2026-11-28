@@ -151,3 +151,7 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 - `meeting.cost = {usd, inputTokens, outputTokens, runs}`; qayta tahlilda `addCost` ustiga qo'shadi. Eski tayyor suhbatlar uchun `backfillCost` (server ishga tushganda).
 - Eslatma: sarf faqat Claude tahlili. STT (VoiceLab/ElevenLabs) narxi hisoblanmaydi.
 - `lib/speakers.mjs` — tahlildagi `participants[].speaker_labels` bo'yicha transkriptda `Q1/S1:` → `Ism (Q1/S1):`. Belgi ikki xil odamga berilgan bo'lsa tegilmaydi.
+
+## Qayta tahlil (2026-11-28)
+- Tarix kartasida tayyor suhbat uchun «Qayta tahlil» tugmasi (tasdiq so'raydi). `POST /api/meetings/:id/retry` — STT qayta ishlamaydi, faqat Claude tahlili va prezentatsiya yangilanadi; sarf `meeting.cost` ga qo'shiladi (runs +1).
+- Eski tahlil `analysis.prev.json` ga nusxalanadi (har safar ustiga yoziladi, faqat oxirgisi saqlanadi). Brauzerdan ochilmaydi.

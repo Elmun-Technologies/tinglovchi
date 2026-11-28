@@ -427,6 +427,15 @@ async function api(req, res, url) {
     if (action === 'retry' && m === 'POST') {
       if (meeting.status === 'recording') throw new HttpError(409, 'Suhbat hali yozilmoqda');
       if (!isProcessing(meeting.id)) {
+        if (meeting.status === 'ready') {
+          // Qayta tahlil: eski natija yangisi bilan almashadi — solishtirish uchun nusxasi qoladi
+          await fsp
+            .copyFile(
+              meetingFile(meeting.id, 'analysis.json'),
+              meetingFile(meeting.id, 'analysis.prev.json'),
+            )
+            .catch(() => {});
+        }
         for (const seg of meeting.segments) {
           seg.closed = true;
           if (seg.stt !== 'done') seg.stt = 'pending';
