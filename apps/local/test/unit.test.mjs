@@ -144,3 +144,41 @@ test('matnli xulosa va davomiylik formati', () => {
   assert.equal(formatDuration(45 * 60_000), '45 daqiqa');
   assert.ok(demoWords(1).length > 50);
 });
+
+import { claudeCostUsd, costFromAnalysis, addCost } from '../lib/cost.mjs';
+
+test('claudeCostUsd: Opus 5.5 narxi haqiqiy suhbat sarfi bilan mos', () => {
+  const usd = claudeCostUsd({ input_tokens: 23228, output_tokens: 13356 }, 'claude-opus-5-5');
+  assert.ok(Math.abs(usd - 0.36) < 0.01, String(usd));
+  assert.equal(claudeCostUsd({ input_tokens: 1 }, 'noma-lum-model'), null);
+  assert.equal(claudeCostUsd(null, 'claude-opus-5-5'), null);
+});
+
+test('costFromAnalysis va addCost: qayta tahlilda sarf qo‘shiladi', () => {
+  const a = { _model: 'claude-opus-5-5', _usage: { input_tokens: 1e6, output_tokens: 0 } };
+  const c = costFromAnalysis(a);
+  assert.equal(c.usd, 4);
+  const twice = addCost(c, costFromAnalysis(a));
+  assert.equal(twice.usd, 8);
+  assert.equal(twice.runs, 2);
+  assert.equal(costFromAnalysis({}), null);
+  assert.equal(addCost(null, null), null);
+});
+
+import { applySpeakerNames } from '../lib/speakers.mjs';
+
+test('applySpeakerNames: ism faqat aniq bir odamga tegishli belgiga qo‘yiladi', () => {
+  const t =
+    '[00:00:01] Q1/S1: Salom\n[00:00:05] Q1/S2: Xayr\n[00:00:09] Q1/S3: Yana\n[00:00:12] Q2/S1: Boshqa';
+  const out = applySpeakerNames(t, [
+    { name: 'Aziz', speaker_labels: ['Q1/S1'] },
+    { name: 'Dilnoza', speaker_labels: ['Q1/S2', 'Q1/S3'] },
+    { name: 'Botir', speaker_labels: ['Q1/S3'] }, // Q1/S3 ikki kishiga berilgan — tegilmaydi
+  ]);
+  assert.equal(
+    out,
+    '[00:00:01] Aziz (Q1/S1): Salom\n[00:00:05] Dilnoza (Q1/S2): Xayr\n[00:00:09] Q1/S3: Yana\n[00:00:12] Q2/S1: Boshqa',
+  );
+  assert.equal(applySpeakerNames(out, [{ name: 'Aziz', speaker_labels: ['Q1/S1'] }]), out); // qayta qo‘llash zarar qilmaydi
+  assert.equal(applySpeakerNames(t, []), t);
+});

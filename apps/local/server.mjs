@@ -36,8 +36,15 @@ const {
   meetingFile,
   isValidMeetingId,
 } = await import('./lib/store.mjs');
-const { processMeeting, transcribeSegment, isProcessing, whenIdle, DEMO, refreshPresentation } =
-  await import('./lib/pipeline.mjs');
+const {
+  processMeeting,
+  transcribeSegment,
+  isProcessing,
+  whenIdle,
+  DEMO,
+  refreshPresentation,
+  backfillCost,
+} = await import('./lib/pipeline.mjs');
 const { renderPresentation } = await import('./lib/presentation.mjs');
 const { checkStt, sttConfig, providerLabel } = await import('./lib/stt.mjs');
 const { checkAnthropic } = await import('./lib/analyze.mjs');
@@ -209,6 +216,7 @@ function publicMeeting(m) {
     stage: m.stage,
     error: m.error,
     counts: m.counts || null,
+    cost: m.cost || null,
     segments: m.segments.length,
     audio: m.segments
       .filter((s) => s.bytes > 0)
@@ -553,6 +561,7 @@ async function recover() {
       processMeeting(meeting.id);
     } else {
       try {
+        await backfillCost(meeting);
         if (await refreshPresentation(meeting))
           console.log(`[${meeting.id}] prezentatsiya yangi tartibda qayta yig‘ildi`);
       } catch (err) {
