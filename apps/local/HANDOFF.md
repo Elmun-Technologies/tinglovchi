@@ -147,11 +147,21 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 - **Kalit va parollarni hech qachon chatga, issue’ga yoki commit’ga yozmang.**
 
 ## Sarf hisobi va so'zlovchi nomlari (2026-11-28)
+
 - `lib/cost.mjs` — `analysis._usage` dan Claude narxi (USD). Narxlar jadvali `PRICES` (Opus 5.5: $4/$20 million token). Ro'yxatda yo'q model → `usd: null`, kartada ko'rsatilmaydi.
 - `meeting.cost = {usd, inputTokens, outputTokens, runs}`; qayta tahlilda `addCost` ustiga qo'shadi. Eski tayyor suhbatlar uchun `backfillCost` (server ishga tushganda).
 - Eslatma: sarf faqat Claude tahlili. STT (VoiceLab/ElevenLabs) narxi hisoblanmaydi.
 - `lib/speakers.mjs` — tahlildagi `participants[].speaker_labels` bo'yicha transkriptda `Q1/S1:` → `Ism (Q1/S1):`. Belgi ikki xil odamga berilgan bo'lsa tegilmaydi.
 
 ## Qayta tahlil (2026-11-28)
+
 - Tarix kartasida tayyor suhbat uchun «Qayta tahlil» tugmasi (tasdiq so'raydi). `POST /api/meetings/:id/retry` — STT qayta ishlamaydi, faqat Claude tahlili va prezentatsiya yangilanadi; sarf `meeting.cost` ga qo'shiladi (runs +1).
 - Eski tahlil `analysis.prev.json` ga nusxalanadi (har safar ustiga yoziladi, faqat oxirgisi saqlanadi). Brauzerdan ochilmaydi.
+
+## Xodimlar (alohida loginlar) (2026-11-29)
+
+- Faqat server rejimida. `lib/users.mjs` — `<DATA_DIR>/foydalanuvchilar.json` (0600), parol scrypt bilan xeshlanadi, login: `[a-z0-9._-]`, 3–32 belgi, parol ≥ 8.
+- Administrator = eski umumiy parol (`SUHBAT_PASSWORD`). Kirishda login bo‘sh yoki `admin` (env `SUHBAT_ADMIN_USER`) bo‘lsa shu parol tekshiriladi. Eski cookie’lar administrator sifatida ishlashda davom etadi.
+- Har suhbatda `owner`; owner yo‘q (eski) suhbatlar administratorniki. Xodim faqat o‘z suhbatlarini ko‘radi (boshqasiga — 404, fayllar ham), administrator hammasini ko‘radi.
+- Sozlamalar, kalitlar va «Tekshirish» — faqat administrator. Xodimlarni boshqarish: Sozlamalar → «Xodimlar» (qo‘shish, yangi parol, o‘chirish) yoki `/api/users`.
+- Parol almashsa yoki xodim o‘chirilsa, uning sessiyasi darrov to‘xtaydi (cookie’da parol xeshi izi bor). O‘chirilgan xodimning suhbatlari saqlanadi, faqat administratorga ko‘rinadi.

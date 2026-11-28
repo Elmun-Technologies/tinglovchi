@@ -11,7 +11,15 @@
     <main id="stage">
       <form id="login" class="view login-form">
         <h2>Kirish</h2>
-        <p class="hint">Jamoa parolini kiriting.</p>
+        <p class="hint">Login va parolingizni kiriting.</p>
+        <input
+          name="username"
+          type="text"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="Login (administrator bo‘sh qoldiradi)"
+        />
         <input
           name="password"
           type="password"
@@ -33,7 +41,7 @@
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: form.password.value }),
+          body: JSON.stringify({ username: form.username.value, password: form.password.value }),
         }).catch(() => null);
         if (res && res.ok) return location.replace('/');
         const data = res ? await res.json().catch(() => ({})) : {};

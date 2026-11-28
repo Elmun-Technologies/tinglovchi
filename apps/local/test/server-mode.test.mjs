@@ -1,6 +1,7 @@
 // Server rejimi (Hetzner kabi): parol bilan kirish, begona domen/manzillardan himoya, xavfsiz ishga tushish.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -155,4 +156,119 @@ test('to‘g‘ri parol: xavfsiz cookie, keyin hamma narsa ishlaydi; chiqish', a
 
   const out = await post('/api/logout', {}, { Cookie: session });
   assert.match(out.headers['set-cookie'][0], /Max-Age=0/);
+});
+
+const get = (pathname, cookie) => req(pathname, { headers: cookie ? { Cookie: cookie } : {} });
+const del = (pathname, cookie) =>
+  req(pathname, { method: 'DELETE', headers: { Cookie: cookie, Origin: PUBLIC } });
+const sessionOf = (res) => res.headers['set-cookie'][0].split(';')[0];
+let ipCounter = 50;
+const loginAs = (username, password) =>
+  post('/api/login', { username, password }, { 'X-Forwarded-For': `198.51.100.${ipCounter++}` });
+
+test('xodimlar: administrator qo‘shadi, har kim faqat o‘z suhbatlarini ko‘radi', async () => {
+  const admin = sessionOf(await loginAs('', PASSWORD));
+  const adminMeeting = JSON.parse(
+    (await post('/api/meetings', {}, { Cookie: admin })).body,
+  ).meeting;
+
+  // parol va login talablari
+  const add = (body) => post('/api/users', body, { Cookie: admin });
+  assert.equal(
+    (await add({ username: 'dilnoza', name: 'Dilnoza', password: 'qisqa' })).status,
+    400,
+  );
+  assert.equal((await add({ username: 'Ad', name: 'X', password: 'uzun-parol-1' })).status, 400);
+  assert.equal((await add({ username: 'admin', name: 'X', password: 'uzun-parol-1' })).status, 409);
+  const ok = await add({ username: 'Dilnoza', name: 'Dilnoza A.', password: 'uzun-parol-1' });
+  assert.equal(ok.status, 200);
+  assert.equal(JSON.parse(ok.body).user.username, 'dilnoza');
+  assert.equal(
+    (await add({ username: 'dilnoza', name: 'Y', password: 'uzun-parol-2' })).status,
+    409,
+  );
+  const list = JSON.parse((await get('/api/users', admin)).body).users;
+  assert.deepEqual(
+    list.map((u) => u.username),
+    ['dilnoza'],
+  );
+  assert.ok(!JSON.stringify(list).includes('hash')); // parol xeshi tashqariga chiqmaydi
+  const stored = fs.readFileSync(path.join(dataDir, 'foydalanuvchilar.json'), 'utf8');
+  assert.ok(!stored.includes('uzun-parol-1')); // parol ochiq saqlanmaydi
+
+  // noto'g'ri parol / mavjud bo'lmagan login
+  assert.equal((await loginAs('dilnoza', 'boshqa-parol-1')).status, 401);
+  assert.equal((await loginAs('yoq-odam', 'uzun-parol-1')).status, 401);
+
+  // xodim kiradi
+  const staff = sessionOf(await loginAs('dilnoza', 'uzun-parol-1'));
+  const me = JSON.parse((await get('/api/state', staff)).body);
+  assert.equal(me.settings.me.admin, false);
+  assert.equal(me.settings.me.username, 'dilnoza');
+  assert.equal(me.meetings.length, 0); // administratorning suhbatlari ko'rinmaydi
+
+  const mine = JSON.parse((await post('/api/meetings', {}, { Cookie: staff })).body).meeting;
+  assert.equal(mine.owner, 'dilnoza');
+  const staffList = JSON.parse((await get('/api/state', staff)).body).meetings;
+  assert.deepEqual(
+    staffList.map((m) => m.id),
+    [mine.id],
+  );
+  // administrator hammasini ko'radi
+  const adminList = JSON.parse((await get('/api/state', admin)).body).meetings;
+  assert.ok(adminList.some((m) => m.id === mine.id));
+  assert.ok(adminList.some((m) => m.id === adminMeeting.id));
+
+  // begona suhbatga hech qanday yo'l bilan kirib bo'lmaydi
+  assert.equal((await get(`/api/meetings/${adminMeeting.id}`, staff)).status, 404);
+  assert.equal((await del(`/api/meetings/${adminMeeting.id}`, staff)).status, 404);
+  assert.equal(
+    (await post(`/api/meetings/${adminMeeting.id}/retry`, {}, { Cookie: staff })).status,
+    404,
+  );
+  assert.equal((await get(`/m/${adminMeeting.id}/transcript.txt`, staff)).status, 404);
+  assert.equal((await get(`/api/meetings/${mine.id}`, staff)).status, 200);
+
+  // administratorga xos amallar xodimga yopiq
+  assert.equal((await post('/api/settings', { companyName: 'X' }, { Cookie: staff })).status, 403);
+  assert.equal((await post('/api/check', {}, { Cookie: staff })).status, 403);
+  assert.equal((await get('/api/users', staff)).status, 403);
+  assert.equal(
+    (await post('/api/users', { username: 'yangi', password: 'uzun-parol-3' }, { Cookie: staff }))
+      .status,
+    403,
+  );
+
+  // parol almashsa, eski sessiya ishlamay qoladi
+  assert.equal(
+    (await post('/api/users/dilnoza/password', { password: 'yangi-parol-77' }, { Cookie: admin }))
+      .status,
+    200,
+  );
+  assert.equal((await get('/api/state', staff)).status, 401);
+  const staff2 = sessionOf(await loginAs('dilnoza', 'yangi-parol-77'));
+  assert.equal((await get('/api/state', staff2)).status, 200);
+
+  // xodim o'chirilsa, sessiyasi ham to'xtaydi; suhbatlari administratorda qoladi
+  assert.equal((await del('/api/users/dilnoza', admin)).status, 200);
+  assert.equal((await get('/api/state', staff2)).status, 401);
+  assert.equal((await loginAs('dilnoza', 'yangi-parol-77')).status, 401);
+  assert.ok(
+    JSON.parse((await get('/api/state', admin)).body).meetings.some((m) => m.id === mine.id),
+  );
+});
+
+test('eski (faqat parolli) administrator cookie’si yangilashdan keyin ham ishlaydi', async () => {
+  const secret = fs.readFileSync(path.join(dataDir, '.session-secret'), 'utf8').trim();
+  const key = crypto
+    .createHmac('sha256', secret)
+    .update(crypto.createHash('sha256').update(PASSWORD).digest())
+    .digest();
+  const expires = String(Date.now() + 3600_000);
+  const sig = crypto.createHmac('sha256', key).update(expires).digest('base64url');
+  const legacy = `suhbat_session=${expires}.${sig}`;
+  const state = await get('/api/state', legacy);
+  assert.equal(state.status, 200);
+  assert.equal(JSON.parse(state.body).settings.me.admin, true);
+  assert.equal((await get('/api/state', `suhbat_session=${expires}.AAAA`)).status, 401);
 });

@@ -33,7 +33,7 @@ function parseCookies(header) {
   return out;
 }
 
-export function createAuth({ password, dataDir, secure, trustProxy }) {
+export function createAuth({ password, adminUser = 'admin', users, dataDir, secure, trustProxy }) {
   // Parol o'zgarsa, eski sessiyalar avtomatik bekor bo'ladi.
   const key = crypto.createHmac('sha256', loadSecret(dataDir)).update(sha256(password)).digest();
   const sign = (payload) => crypto.createHmac('sha256', key).update(payload).digest('base64url');
@@ -49,19 +49,45 @@ export function createAuth({ password, dataDir, secure, trustProxy }) {
     return req.socket.remoteAddress || 'unknown';
   };
 
+  const ADMIN = { username: adminUser, name: '', admin: true };
+  const cookieFor = (value) =>
+    `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`;
+  const safeEqual = (a, b) => {
+    const x = Buffer.from(a);
+    const y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
+  };
+
   return {
-    isAuthenticated(req) {
+    /** Sessiya cookie'sidan foydalanuvchini aniqlaydi: {username, name, admin} yoki null. */
+    identify(req) {
       const raw = parseCookies(req.headers.cookie)[COOKIE];
-      if (!raw) return false;
-      const [expires, sig] = raw.split('.');
-      if (!expires || !sig || Number(expires) < Date.now()) return false;
-      const expected = Buffer.from(sign(expires));
-      const given = Buffer.from(sig);
-      return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+      if (!raw) return null;
+      const dot = raw.lastIndexOf('.');
+      if (dot < 0) return null;
+      const head = raw.slice(0, dot);
+      const sig = raw.slice(dot + 1);
+      const colon = head.indexOf(':');
+      // Eski ko'rinish (faqat muddat) — umumiy parol bilan kirgan administrator
+      const username = colon < 0 ? adminUser : head.slice(0, colon);
+      const expires = colon < 0 ? head : head.slice(colon + 1);
+      if (!expires || !sig || Number(expires) < Date.now()) return null;
+      if (username === adminUser) {
+        const payload = colon < 0 ? expires : `${username}:${expires}:admin`;
+        return safeEqual(sign(payload), sig) ? ADMIN : null;
+      }
+      const fp = users.fingerprint(username);
+      if (!fp || !safeEqual(sign(`${username}:${expires}:${fp}`), sig)) return null;
+      const u = users.get(username);
+      return u ? { username: u.username, name: u.name, admin: false } : null;
     },
 
-    /** Parolni tekshiradi. Juda ko'p noto'g'ri urinish bo'lsa, vaqtincha bloklaydi. */
-    login(req, given) {
+    isAuthenticated(req) {
+      return Boolean(this.identify(req));
+    },
+
+    /** Login va parolni tekshiradi (login bo'sh bo'lsa — administrator). Ko'p noto'g'ri urinishda bloklaydi. */
+    async login(req, username, given) {
       const ip = clientIp(req);
       const now = Date.now();
       const rec = attempts.get(ip);
@@ -72,16 +98,28 @@ export function createAuth({ password, dataDir, secure, trustProxy }) {
           error: 'Juda ko‘p urinish. 15 daqiqadan so‘ng qayta urining.',
         };
       }
-      const ok = crypto.timingSafeEqual(sha256(given), sha256(password));
-      if (!ok) {
+      const login = String(username || '')
+        .trim()
+        .toLowerCase();
+      let user = null;
+      if (!login || login === adminUser) {
+        if (crypto.timingSafeEqual(sha256(given), sha256(password))) user = ADMIN;
+      } else {
+        const found = await users.verify(login, given);
+        if (found) user = { username: found.username, name: found.name, admin: false };
+      }
+      if (!user) {
         const fresh = !rec || now - rec.since >= WINDOW_MS;
         attempts.set(ip, { count: fresh ? 1 : rec.count + 1, since: fresh ? now : rec.since });
-        return { ok: false, status: 401, error: 'Parol noto‘g‘ri' };
+        return { ok: false, status: 401, error: 'Login yoki parol noto‘g‘ri' };
       }
       attempts.delete(ip);
       const expires = String(now + SESSION_DAYS * 86400_000);
-      const cookie = `${COOKIE}=${expires}.${sign(expires)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`;
-      return { ok: true, cookie };
+      const fp = user.admin ? 'admin' : users.fingerprint(user.username);
+      const cookie = cookieFor(
+        `${user.username}:${expires}.${sign(`${user.username}:${expires}:${fp}`)}`,
+      );
+      return { ok: true, cookie, user };
     },
 
     logoutCookie() {
