@@ -104,17 +104,34 @@ Qoidalar:
 - "time" maydoni — shu fikr eng aniq aytilgan joyning vaqti (SS:DD:ss), topilmasa "".
 - Prioritet: P1 — shoshilinch/muhim, loyihaga to'sqinlik qiladi yoki mijoz alohida ta'kidladi; P2 — muhim, lekin
   shoshilinch emas; P3 — keyinroq yoki "yaxshi bo'lardi" darajasida.
-- requirements — kim (qaysi tomon, kim) nimani talab qildi/kutyapti. Har ikki tomonning talablari ham.
+- requirements — kim (qaysi tomon, kim) nimani talab qildi/kutyapti. Har ikki tomonning talablari ham. Ko'pi bilan 8 ta.
 - deliverables — kim kimga nimani YUBORISHI/topshirishi kerak (hujjat, fayl, kirish huquqi, narx taklifi, maket...).
 - reviews — kim nimani KO'RIB CHIQISHI, tasdiqlashi yoki fikr bildirishi kerak.
-- tasks — aniq bajariladigan ishlar, fe'l bilan boshlansin ("Tayyorlash...", "Yuborish..."), muhimlik bo'yicha tartiblang.
-- topics — 4–8 ta asosiy mavzu, har biriga 2–5 ta qisqa nuqta (mind map uchun, har bir nuqta 8 so'zdan oshmasin).
-- key_takeaways — "suhbatdan nima anglashildi": 4–8 ta eng muhim xulosa.
-- roadmap — kelishilgan yoki mantiqan kelib chiqadigan bosqichlar (2–6 ta), vaqt oralig'i bilan.
-- next_steps — keyingi 1–2 haftada qilinadigan eng muhim 3–7 qadam.
-- key_numbers — byudjet, narxlar, sanalar, KPI, hajmlar kabi aytilgan raqamlar.
+- tasks — boshqa aniq bajariladigan ishlar, fe'l bilan boshlansin ("Tayyorlash...", "Sozlash..."), muhimlik bo'yicha tartiblang.
+- deliverables + reviews + tasks birgalikda ko'pi bilan 15 ta. Mayda, bir-biriga yaqin ishlarni bitta bandga birlashtiring.
+- topics — 3–6 ta asosiy mavzu, har biriga 2–4 ta qisqa nuqta (mind map uchun, har bir nuqta 8 so'zdan oshmasin).
+- key_takeaways — "suhbatdan nima anglashildi": 3–6 ta eng muhim xulosa. executive_summary gaplarini takrorlamang.
+- decisions — ko'pi bilan 8 ta; open_questions — ko'pi bilan 6 ta; risks — ko'pi bilan 4 ta.
+- roadmap — faqat suhbatda aytilgan bosqichlar va muddatlar (2–4 ta). Suhbatda bosqichlar haqida gap bo'lmasa — bo'sh massiv.
+- risks — faqat suhbatda aytilgan yoki suhbatdan aniq ko'rinib turgan risklar. O'zingizdan umumiy risk qo'shmang.
+- next_steps — keyingi 1–2 haftada qilinadigan eng muhim 3–5 qadam, har biri bitta qisqa gap.
+- key_numbers — byudjet, narxlar, sanalar, KPI, hajmlar kabi aytilgan raqamlar (ko'pi bilan 6 ta). Raqamni transkriptdagidek yozing.
 - Agar biror bo'lim bo'yicha ma'lumot bo'lmasa, bo'sh massiv qaytaring.
-- title — suhbatning qisqa, aniq nomi (masalan: "Foodera bilan SMM strategiyasi bo'yicha uchrashuv").`;
+- title — suhbatning qisqa, aniq nomi (masalan: "Foodera bilan SMM strategiyasi bo'yicha uchrashuv").
+
+Takrorlanmaslik (juda muhim):
+- Har bir ish yoki fakt faqat BITTA bo'limda bo'lsin. Yuborish — faqat deliverables'da, ko'rib chiqish — faqat
+  reviews'da, qolgan ishlar — faqat tasks'da. Bitta ishni ikki bo'limga yozmang.
+- Bir xil fikrni boshqa so'zlar bilan qayta yozmang. Suhbatda bir mavzu bir necha marta muhokama qilingan bo'lsa ham,
+  uni bitta bandda, eng oxirgi kelishilgan holatida yozing (oldingi variantlarni emas).
+- Qisqa yozing: har bir band — 1 gap, iloji boricha 15 so'zgacha. "details" faqat kerak bo'lsa (muddat sharti,
+  hajm, aniq raqam). Umumiy gaplar ("sifatli bajarish kerak", "muloqotni davom ettirish") yozmang.
+
+Aniqlik (juda muhim):
+- Ism, raqam, sana va muddatni faqat transkriptda aniq aytilgan bo'lsa yozing. Eshitilishi noaniq ism yoki raqam
+  bo'lsa, yoniga "(aniqlashtirish kerak)" deb qo'shing.
+- Taklif qilingan, lekin kelishilmagan narsani kelishilgan deb yozmang (decisions.status = "taklif" yoki "ochiq").
+- Suhbat oxirida fikr o'zgargan bo'lsa, eng oxirgi variantni yozing.`;
 
 function contextBlock(settings, meeting) {
   const lines = [];

@@ -8,6 +8,9 @@ import {
   buildSlides,
   formatDuration,
   mindMapSvg,
+  isSimilar,
+  dedupe,
+  buildActions,
 } from '../lib/presentation.mjs';
 import { DEMO_ANALYSIS, demoWords } from '../lib/demo.mjs';
 
@@ -93,10 +96,8 @@ test('prezentatsiya: asosiy bo‘limlar bor, uzun ro‘yxatlar sahifalarga bo‘
     'Suhbat xaritasi',
     'Kim tarafdan qanday talablar',
     'Mijoz talablari',
-    'Kim nimani yuborishi kerak',
-    'Kim nimani ko‘rib berishi kerak',
-    'Vazifalar ro‘yxati — 1/4',
-    'Kim nima qiladi',
+    'Kim nima qiladi — 1/4',
+    'Nimaga kelishildi, nima ochiq qoldi',
     'class="road-card"',
     'ENDI<br>NIMA',
   ]) {
@@ -106,6 +107,32 @@ test('prezentatsiya: asosiy bo‘limlar bor, uzun ro‘yxatlar sahifalarga bo‘
   // P1 vazifalar birinchi turadi
   assert.ok(html.indexOf('pri-P1') < html.indexOf('pri-P3'));
   assert.ok(mindMapSvg(big).startsWith('<svg'));
+  // Bir xil ish bir marta: «Mahsulotlar bazasi» vazifa va yuborish sifatida ikki marta yozilgan
+  const once = buildSlides(DEMO_ANALYSIS, meeting).join('\n');
+  assert.equal(once.split('<b>Mahsulotlar bazasi').length - 1, 1);
+  // Mind map bilan bir xil «Nimalar muhokama qilindi» slaydi yo'q
+  assert.ok(!html.includes('Nimalar muhokama qilindi'));
+});
+
+test('takrorlar: ma’nosi bir xil bandlar birlashadi, boshqa ishlar qoladi', () => {
+  assert.ok(
+    isSimilar(
+      'Mahsulotlar bazasini Excel ko‘rinishida yuborish',
+      'Mahsulotlar bazasi (Excel eksport)',
+    ),
+  );
+  assert.ok(isSimilar('Tijorat taklifini tayyorlash', 'Tijorat taklifi tayyorlash'));
+  assert.ok(!isSimilar('Tijorat taklifini yuborish', 'Tijorat taklifini ko‘rib chiqish'));
+  assert.ok(!isSimilar('Vazifa 1', 'Vazifa 2'));
+  const actions = buildActions(DEMO_ANALYSIS);
+  const send = actions.find((x) => x.title.startsWith('Mahsulotlar bazasi'));
+  assert.equal(send.to, 'Sardor'); // birlashganda «kimga» yo'qolmaydi
+  assert.ok(actions.some((x) => x.kind === 'review' && x.owner === 'Jasur aka'));
+  assert.equal(
+    dedupe(['Narx taklifi tayyorlash', 'narx taklifini tayyorlash.', 'Shartnoma imzolash'], String)
+      .length,
+    2,
+  );
 });
 
 test('matnli xulosa va davomiylik formati', () => {

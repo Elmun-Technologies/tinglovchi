@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import { loadMeeting, saveMeeting, meetingFile, readSettings } from './store.mjs';
 import { transcribeWith, wordsToUtterances } from './stt.mjs';
 import { analyzeTranscript } from './analyze.mjs';
-import { renderPresentation, renderMarkdown } from './presentation.mjs';
+import { renderPresentation, renderMarkdown, LAYOUT_MARK } from './presentation.mjs';
 import { demoWords, DEMO_ANALYSIS } from './demo.mjs';
 
 export const DEMO = process.env.SUHBAT_DEMO === '1';
@@ -206,6 +206,21 @@ export async function renderOutputs(meeting, analysis) {
     renderPresentation(analysis, meeting),
   );
   await fsp.writeFile(meetingFile(meeting.id, 'xulosa.md'), renderMarkdown(analysis, meeting));
+}
+
+/** Eski tartibda yig'ilgan prezentatsiyani saqlangan tahlildan qayta yig'adi. true — yangilandi. */
+export async function refreshPresentation(meeting) {
+  if (meeting.status !== 'ready') return false;
+  let html;
+  try {
+    html = await fsp.readFile(meetingFile(meeting.id, 'presentation.html'), 'utf8');
+  } catch {
+    return false;
+  }
+  if (html.includes(LAYOUT_MARK)) return false;
+  const analysis = JSON.parse(await fsp.readFile(meetingFile(meeting.id, 'analysis.json'), 'utf8'));
+  await renderOutputs(meeting, analysis);
+  return true;
 }
 
 function fatal(message) {
