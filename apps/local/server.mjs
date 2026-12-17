@@ -363,8 +363,8 @@ function operatorDocSettings() {
 
 /** Suhbat egasining kompaniyasi bo'yicha: qaysi bo'limlar, KP aloqasi, kompaniya nomi, brending. */
 function docSettingsFor(m) {
-  const u = users ? users.get(ownerOf(m)) : null;
-  const org = u?.orgId ? users.org(u.orgId) : null;
+  const orgId = users ? meetingOrg(m) : null;
+  const org = orgId ? users.org(orgId) : null;
   if (org)
     return {
       sections: org.settings.sections,
