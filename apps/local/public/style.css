@@ -631,3 +631,129 @@ button.link {
   gap: 6px;
   flex-shrink: 0;
 }
+
+/* Kompaniya va KP oynalari */
+dialog.wide {
+  width: min(760px, 96vw);
+  max-height: 92vh;
+}
+dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  background: var(--soft);
+  border: 1.5px solid transparent;
+  border-radius: 22px;
+  padding: 12px 18px;
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
+dialog textarea:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: #fff;
+}
+dialog .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  dialog .two {
+    grid-template-columns: 1fr;
+  }
+}
+.dialog-actions.wrap {
+  flex-wrap: wrap;
+}
+.kp-share {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+.kp-share input {
+  margin-top: 0;
+}
+.org-sec {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.org-sec h4 {
+  margin: 0 0 4px;
+}
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+dialog label.check-row,
+.checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-weight: 400;
+}
+dialog label.check-row input,
+.checks input {
+  width: auto;
+  margin: 0;
+}
+.analytics {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.analytics .kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.analytics .kpi {
+  background: var(--soft);
+  border-radius: 18px;
+  padding: 10px 14px;
+}
+.analytics .kpi b {
+  display: block;
+  font-size: 24px;
+  font-weight: 500;
+}
+.analytics .kpi span,
+.analytics .muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+.analytics h5 {
+  margin: 4px 0 2px;
+  font-size: 15px;
+}
+.analytics ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 15px;
+}
+.analytics .bars {
+  display: grid;
+  gap: 4px;
+}
+.analytics .bar {
+  display: grid;
+  grid-template-columns: 70px 1fr 90px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.analytics .bar i {
+  display: block;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--ink);
+  min-width: 2px;
+}

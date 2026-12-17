@@ -9,6 +9,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 
 if (Number(process.versions.node.split('.')[0]) < 20) {
   console.error(
@@ -48,13 +49,15 @@ const {
   backfillCost,
   setProfileResolver,
 } = await import('./lib/pipeline.mjs');
-const { renderPresentation } = await import('./lib/presentation.mjs');
+const { renderPresentation, DECK_SECTIONS, DEFAULT_SECTIONS, cleanSections } =
+  await import('./lib/presentation.mjs');
+const { draftProposal, sanitizeProposal, renderProposal } = await import('./lib/proposal.mjs');
 const { checkStt, sttConfig, providerLabel } = await import('./lib/stt.mjs');
 const { checkAnthropic } = await import('./lib/analyze.mjs');
 const { DEMO_ANALYSIS } = await import('./lib/demo.mjs');
 const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
-const { loadPlans, PLAN_DAYS } = await import('./lib/plans.mjs');
+const { loadPlans, PLAN_DAYS, UNLIMITED_FEATURES } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
 const { probeDurationMs } = await import('./lib/media.mjs');
 
@@ -202,7 +205,13 @@ const DOC_CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
-const cspFor = (file) => (/presentation\.html$/.test(file) ? DOC_CSP : APP_CSP);
+const cspFor = (file) => (/(presentation|kp)\.html$/.test(file) ? DOC_CSP : APP_CSP);
+const sendHtml = (res, html, extra = {}) =>
+  send(res, 200, html, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': DOC_CSP,
+    ...extra,
+  });
 
 function send(res, status, body, headers = {}) {
   const isJson = typeof body === 'object' && !Buffer.isBuffer(body);
@@ -322,12 +331,92 @@ async function handleSignup(req, res) {
 }
 
 const ownerOf = (m) => m.owner || ADMIN_USER; // eski suhbatlar administratorniki
-const canAccess = (user, m) => user.admin || ownerOf(m) === user.username;
+const orgIdOf = (username) => (users && users.get(username)?.orgId) || null;
+/** Suhbat qaysi kompaniyaniki (eski suhbatlar — egasining kompaniyasi). */
+const meetingOrg = (m) => m.org || orgIdOf(ownerOf(m));
+
+/**
+ * Kim ko'ra oladi: administrator — hammasini; muallif — o'zinikini; kompaniya egasi — kompaniyaning
+ * barcha suhbatlarini; a'zo — kompaniya «suhbatlarni jamoa bilan ulashish»ni yoqqan bo'lsa, hammasini.
+ */
+function canAccess(user, m) {
+  if (user.admin || ownerOf(m) === user.username) return true;
+  if (!users) return false;
+  const u = users.get(user.username);
+  if (!u?.orgId || meetingOrg(m) !== u.orgId) return false;
+  return u.role !== 'member' || Boolean(users.org(u.orgId)?.settings.shareMeetings);
+}
+
+/** Administrator (operator) va lokal rejim uchun prezentatsiya/KP sozlamalari — settings.json'da. */
+function operatorDocSettings() {
+  const s = readSettings();
+  const list = String(s.deckSections || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return {
+    shareMeetings: false,
+    sections: list.length ? cleanSections(list) : null,
+    kpContact: s.kpContact || '',
+  };
+}
+
+/** Suhbat egasining kompaniyasi bo'yicha: qaysi bo'limlar, KP aloqasi, kompaniya nomi, brending. */
+function docSettingsFor(m) {
+  const orgId = users ? meetingOrg(m) : null;
+  const org = orgId ? users.org(orgId) : null;
+  if (org)
+    return {
+      sections: org.settings.sections,
+      contact: org.settings.kpContact,
+      company: org.name,
+      branding: !org.features.kpBranding,
+    };
+  const op = operatorDocSettings();
+  return {
+    sections: op.sections,
+    contact: op.kpContact,
+    company: readSettings().companyName,
+    branding: false,
+  };
+}
+
+async function readAnalysis(id) {
+  try {
+    return JSON.parse(await fsp.readFile(meetingFile(id, 'analysis.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Saqlangan KP yoki tahlildan yangi qoralama. */
+async function loadProposal(meeting) {
+  try {
+    const saved = JSON.parse(await fsp.readFile(meetingFile(meeting.id, 'kp.json'), 'utf8'));
+    return { kp: sanitizeProposal(saved), edited: true };
+  } catch {
+    const analysis = await readAnalysis(meeting.id);
+    if (!analysis) return null;
+    const d = docSettingsFor(meeting);
+    return {
+      kp: draftProposal(analysis, meeting, { company: d.company, contact: d.contact }),
+      edited: false,
+    };
+  }
+}
+
+/** O'zgartira oladimi (o'chirish, qayta tahlil, KP tahriri, havola): muallif, kompaniya egasi, administrator. */
+function canManage(user, m) {
+  if (user.admin || ownerOf(m) === user.username) return true;
+  const u = users ? users.get(user.username) : null;
+  return Boolean(u && u.role !== 'member' && u.orgId && meetingOrg(m) === u.orgId);
+}
 
 function publicMeeting(m) {
   return {
     id: m.id,
     owner: ownerOf(m),
+    ownerName: (users && users.get(ownerOf(m))?.name) || '',
     createdAt: m.createdAt,
     status: m.status,
     source: m.source,
@@ -341,6 +430,7 @@ function publicMeeting(m) {
     error: m.error,
     counts: m.counts || null,
     cost: m.cost || null,
+    shared: Boolean(m.share?.token),
     segments: m.segments.length,
     audio: m.segments
       .filter((s) => s.bytes > 0)
@@ -354,7 +444,14 @@ function account(user) {
   const u = !user.admin && users ? users.get(user.username) : null;
   const limited = Boolean(u && Number.isInteger(u.quota));
   const allow = u ? users.allowance(user.username) : { kind: 'unlimited', maxMinutes: null };
+  const org = u?.orgId ? users.org(u.orgId) : null;
   return {
+    role: u ? u.role : 'owner',
+    orgId: u?.orgId || null,
+    features: u ? users.features(user.username) : UNLIMITED_FEATURES,
+    members: org ? org.members : 1,
+    // Kompaniya sozlamalari: prezentatsiya bo'limlari, KP aloqa satri, suhbatlarni ulashish.
+    orgSettings: org ? org.settings : operatorDocSettings(),
     company: u?.company || '',
     team: u?.team || '',
     quota: limited ? u.quota : null,
@@ -414,24 +511,28 @@ const intParam = (url, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) =>
 /** Limitli hisob yangi suhbat boshlay oladimi. Hali tahlilga yuborilmagan ochiq suhbatlar ham hisobga olinadi. */
 // Bitta foydalanuvchining «limitni tekshirish + suhbat yaratish» qadamlari navbat bilan:
 // bir vaqtda kelgan ikki so'rov oxirgi bepul suhbatni ikki marta ololmasin.
+// Kalit — kompaniya: ikki a'zo bir vaqtda oxirgi bepul suhbatni ikki marta ololmasin.
 const userLocks = new Map();
 function withUserLock(username, fn) {
-  const prev = userLocks.get(username) || Promise.resolve();
+  const key = orgIdOf(username) || `u:${username}`;
+  const prev = userLocks.get(key) || Promise.resolve();
   const run = prev.catch(() => {}).then(fn);
   const tail = run.catch(() => {});
-  userLocks.set(username, tail);
+  userLocks.set(key, tail);
   tail.then(() => {
-    if (userLocks.get(username) === tail) userLocks.delete(username);
+    if (userLocks.get(key) === tail) userLocks.delete(key);
   });
   return run;
 }
 
 /** Hali hisoblanmagan ochiq suhbatlar (soni va daqiqalari) — ular uchun limit band. */
 async function openUsage(username, exceptId = null) {
+  // Limit kompaniyaga umumiy: a'zolarning ochiq suhbatlari ham band hisoblanadi.
+  const org = orgIdOf(username);
   const open = (await listMeetings()).filter(
     (m) =>
       m.id !== exceptId &&
-      ownerOf(m) === username &&
+      (org ? meetingOrg(m) === org : ownerOf(m) === username) &&
       !m.charged &&
       (m.status === 'recording' || m.status === 'interrupted' || m.status === 'processing'),
   );
@@ -447,6 +548,11 @@ async function assertQuota(user) {
   const open = await openUsage(user.username);
   if (users.canStart(user.username, open.count, open.minutes)) return;
   const u = users.get(user.username);
+  if (users.allowance(user.username).kind === 'seats')
+    throw new HttpError(
+      402,
+      'Kompaniya tarifidagi o‘rinlar soni a’zolardan kam. Kompaniya egasi tarifni yangilashi yoki ortiqcha a’zolarni o‘chirishi kerak.',
+    );
   const planOn = u?.plan && u.planUntil && Date.parse(u.planUntil) > Date.now();
   const head = planOn
     ? 'Tarifingizdagi daqiqalar tugadi.'
@@ -468,7 +574,7 @@ async function charge(meeting) {
   if (meeting.charged) return;
   meeting.charged = true;
   if (users && ownerOf(meeting) !== ADMIN_USER)
-    await users.consume(ownerOf(meeting), meeting.durationMs);
+    await users.consume(ownerOf(meeting), meeting.durationMs, { orgId: meetingOrg(meeting) });
 }
 
 /** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null.
@@ -570,6 +676,7 @@ async function handleUpload(req, res, url) {
     await assertQuota(req.user);
     return createMeeting({
       owner: req.user.username,
+      org: orgIdOf(req.user.username),
       source: 'upload',
       status: 'processing',
       note: name.slice(0, 200),
@@ -674,6 +781,169 @@ async function handleUsers(req, res, parts) {
   throw new HttpError(404, 'Topilmadi');
 }
 
+/** Kompaniya: a'zolar, sozlamalar (faqat egasi), analitika (Pro/Jamoa). */
+async function handleOrg(req, res, parts, url) {
+  const m = req.method;
+  const me = users && !req.user.admin ? users.get(req.user.username) : null;
+  const owner = req.user.admin || !me || me.role !== 'member';
+  const requireOwner = () => {
+    if (!owner) throw new HttpError(403, 'Bu amalni faqat kompaniya hisobi egasi bajaradi');
+  };
+  try {
+    if (parts.length === 2 && m === 'GET') {
+      const org = me ? users.org(me.orgId) : null;
+      return send(res, 200, {
+        org,
+        role: me ? me.role : 'owner',
+        settings: org ? org.settings : operatorDocSettings(),
+        members: me && owner ? users.members(me.orgId) : [],
+        sections: DECK_SECTIONS,
+        defaultSections: DEFAULT_SECTIONS,
+      });
+    }
+    if (parts.length === 2 && m === 'POST') {
+      requireOwner();
+      const body = await readJson(req);
+      const sections = body.sections === null ? null : cleanSections(body.sections);
+      if (!me) {
+        // Administrator/lokal rejim: settings.json'ga yoziladi.
+        await saveSettings({
+          ...(body.sections !== undefined ? { deckSections: (sections || []).join(',') } : {}),
+          ...(typeof body.kpContact === 'string'
+            ? { kpContact: body.kpContact.slice(0, 300) }
+            : {}),
+        });
+        return send(res, 200, { settings: operatorDocSettings() });
+      }
+      const org = await users.updateOrgSettings(req.user.username, {
+        ...(body.sections !== undefined ? { sections } : {}),
+        ...(typeof body.kpContact === 'string' ? { kpContact: body.kpContact } : {}),
+        ...(typeof body.shareMeetings === 'boolean' ? { shareMeetings: body.shareMeetings } : {}),
+      });
+      return send(res, 200, { settings: org.settings });
+    }
+    if (parts[2] === 'members') {
+      if (!me) throw new HttpError(400, 'A’zolarni administrator «Xodimlar» bo‘limida qo‘shadi');
+      requireOwner();
+      if (parts.length === 3 && m === 'GET')
+        return send(res, 200, { members: users.members(me.orgId) });
+      if (parts.length === 3 && m === 'POST') {
+        const body = await readJson(req);
+        const user = await users.addMember(req.user.username, {
+          username: body.username,
+          name: body.name,
+          password: body.password,
+        });
+        return send(res, 200, { user });
+      }
+      if (parts.length === 4 && m === 'DELETE') {
+        await users.removeMember(req.user.username, parts[3]);
+        return send(res, 200, { ok: true });
+      }
+    }
+    if (parts[2] === 'analytics' && parts.length === 3 && m === 'GET') {
+      const features = me ? users.features(req.user.username) : UNLIMITED_FEATURES;
+      if (!features.analytics)
+        throw new HttpError(402, 'Kompaniya analitikasi Pro va Jamoa tariflarida bor');
+      return send(res, 200, { analytics: await orgAnalytics(req.user, url) });
+    }
+  } catch (err) {
+    if (err instanceof UserError) throw new HttpError(err.status, err.message);
+    throw err;
+  }
+  throw new HttpError(404, 'Topilmadi');
+}
+
+const monthKey = (iso) => String(iso || '').slice(0, 7);
+const minutesOf = (m) => Math.max(0, Math.round((m.durationMs || 0) / 60_000));
+
+/** Kompaniya bo'yicha umumiy ko'rinish: foydalanuvchi ko'ra oladigan suhbatlar asosida. */
+async function orgAnalytics(user, url) {
+  const orgFilter = user.admin ? url.searchParams.get('org') : null;
+  const meetings = (await listMeetings()).filter(
+    (m) => canAccess(user, m) && (!orgFilter || meetingOrg(m) === orgFilter),
+  );
+  const done = meetings.filter((m) => m.status === 'ready');
+  const now = new Date();
+  const thisMonth = monthKey(now.toISOString());
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    months.push(monthKey(d.toISOString()));
+  }
+  const byMonth = months.map((month) => {
+    const list = done.filter((m) => monthKey(m.createdAt) === month);
+    return { month, meetings: list.length, minutes: list.reduce((n, m) => n + minutesOf(m), 0) };
+  });
+  const members = new Map();
+  for (const m of done) {
+    const key = ownerOf(m);
+    const row = members.get(key) || {
+      username: key,
+      name: (users && users.get(key)?.name) || key,
+      meetings: 0,
+      minutes: 0,
+    };
+    row.meetings += 1;
+    row.minutes += minutesOf(m);
+    members.set(key, row);
+  }
+  const clients = new Map();
+  for (const m of done) {
+    const name = String(m.client || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const row = clients.get(key) || { client: name, meetings: 0, last: m.createdAt };
+    row.meetings += 1;
+    if (m.createdAt > row.last) row.last = m.createdAt;
+    clients.set(key, row);
+  }
+  // Ochiq ishlar, kelishuvlar va jiddiy risklar — oxirgi 40 ta tayyor suhbatdan.
+  const recent = [...done]
+    .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)))
+    .slice(0, 40);
+  const tasks = [];
+  const decisions = [];
+  const risks = [];
+  for (const m of recent) {
+    const a = await readAnalysis(m.id);
+    if (!a) continue;
+    const ref = { meetingId: m.id, meeting: m.title || a.title || '', date: m.createdAt };
+    for (const t of Array.isArray(a.tasks) ? a.tasks : [])
+      if (t && (t.priority === 'P1' || t.priority === 'P2'))
+        tasks.push({
+          ...ref,
+          title: t.title,
+          owner: t.owner,
+          deadline: t.deadline,
+          priority: t.priority,
+        });
+    for (const d of Array.isArray(a.decisions) ? a.decisions : [])
+      if (d && d.status === 'kelishildi') decisions.push({ ...ref, decision: d.decision });
+    for (const r of Array.isArray(a.risks) ? a.risks : [])
+      if (r && r.impact === 'yuqori')
+        risks.push({ ...ref, risk: r.risk, mitigation: r.mitigation });
+  }
+  const byPri = (x, y) => (x.priority === y.priority ? 0 : x.priority === 'P1' ? -1 : 1);
+  return {
+    totals: {
+      meetings: done.length,
+      minutes: done.reduce((n, m) => n + minutesOf(m), 0),
+      monthMeetings: done.filter((m) => monthKey(m.createdAt) === thisMonth).length,
+      monthMinutes: done
+        .filter((m) => monthKey(m.createdAt) === thisMonth)
+        .reduce((n, m) => n + minutesOf(m), 0),
+      clients: clients.size,
+    },
+    byMonth,
+    byMember: [...members.values()].sort((x, y) => y.minutes - x.minutes),
+    topClients: [...clients.values()].sort((x, y) => y.meetings - x.meetings).slice(0, 8),
+    openTasks: tasks.sort(byPri).slice(0, 15),
+    decisions: decisions.slice(0, 10),
+    risks: risks.slice(0, 10),
+  };
+}
+
 /** Payme (JSON-RPC) va Click (prepare/complete) chaqiruvlari. true — so'rov shu yerda javob oldi. */
 async function handlePaymentCallback(req, res) {
   const pathname = String(req.url || '').split('?')[0];
@@ -737,6 +1007,8 @@ async function handleBilling(req, res, parts) {
     return send(res, 200, { orders: billing ? billing.ordersOf(req.user.username) : [] });
   if (parts[2] === 'checkout' && req.method === 'POST') {
     if (req.user.admin) throw new HttpError(400, 'Administrator hisobi uchun to‘lov kerak emas');
+    if (users && users.get(req.user.username)?.role === 'member')
+      throw new HttpError(403, 'Tarifni kompaniya hisobi egasi tanlaydi');
     if (!billing)
       throw new HttpError(
         503,
@@ -766,7 +1038,7 @@ async function api(req, res, url) {
     const meetings = (await listMeetings()).filter((m) => canAccess(req.user, m));
     return send(res, 200, {
       settings: publicSettings(req.user),
-      meetings: meetings.map(publicMeeting),
+      meetings: meetings.map((x) => ({ ...publicMeeting(x), canManage: canManage(req.user, x) })),
     });
   }
   if (parts[1] === 'settings' && m === 'POST') {
@@ -790,6 +1062,12 @@ async function api(req, res, url) {
     });
   }
   if (parts[1] === 'users') return handleUsers(req, res, parts);
+  if (parts[1] === 'orgs' && parts.length === 2 && m === 'GET') {
+    requireAdmin(req);
+    if (!users) throw new HttpError(404, 'Kompaniyalar faqat server rejimida bor');
+    return send(res, 200, { orgs: users.listOrgs() });
+  }
+  if (parts[1] === 'org') return handleOrg(req, res, parts, url);
   if (parts[1] === 'me' && m === 'POST') {
     // Xodim/mijoz o'z profilini (kompaniya va jamoa — tahlil uchun) o'zgartiradi.
     if (req.user.admin || !users)
@@ -815,6 +1093,7 @@ async function api(req, res, url) {
       await assertQuota(req.user);
       return createMeeting({
         owner: req.user.username,
+        org: orgIdOf(req.user.username),
         note: String(body.note || '').slice(0, 500),
       });
     });
@@ -828,6 +1107,8 @@ async function api(req, res, url) {
     });
     if (!canAccess(req.user, meeting)) throw new HttpError(404, 'Suhbat topilmadi');
     const action = parts[3];
+    if (m !== 'GET' && !canManage(req.user, meeting))
+      throw new HttpError(403, 'Bu suhbatni faqat muallifi yoki kompaniya egasi o‘zgartiradi');
     if (!action && m === 'GET') return send(res, 200, { meeting: publicMeeting(meeting) });
     // O'zgartiruvchi amallar shu suhbat bo'yicha navbat bilan bajariladi (parallel so'rovlar audioni buzmasin).
     // Parcha tanasi navbatdan oldin o'qiladi — sekin tarmoq boshqa so'rovlarni ushlab turmasin.
@@ -851,6 +1132,43 @@ async function meetingAction(req, res, url, meeting, action) {
       return send(res, 200, { ok: true });
     }
     if (action === 'segment-done' && m === 'POST') return handleSegmentDone(req, res, url, meeting);
+    if (action === 'kp') {
+      if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+      if (m === 'GET') {
+        const p = await loadProposal(meeting);
+        if (!p) throw new HttpError(404, 'Tahlil topilmadi');
+        return send(res, 200, { ...p, shared: Boolean(meeting.share?.token) });
+      }
+      if (m === 'PUT') {
+        const kp = sanitizeProposal(await readJson(req));
+        await fsp.writeFile(meetingFile(meeting.id, 'kp.json'), JSON.stringify(kp, null, 2));
+        return send(res, 200, { kp, edited: true });
+      }
+      if (m === 'DELETE') {
+        // Tahrirlarni bekor qilish: tahlildan yangi qoralama.
+        await fsp.rm(meetingFile(meeting.id, 'kp.json'), { force: true });
+        return send(res, 200, await loadProposal(meeting));
+      }
+    }
+    if (action === 'share') {
+      if (m === 'POST') {
+        if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+        if (!meeting.share?.token) {
+          meeting.share = {
+            token: crypto.randomBytes(18).toString('base64url'),
+            createdAt: new Date().toISOString(),
+            by: req.user.username,
+          };
+          await saveMeeting(meeting);
+        }
+        return send(res, 200, { path: `/s/${meeting.share.token}`, shared: true });
+      }
+      if (m === 'DELETE') {
+        delete meeting.share;
+        await saveMeeting(meeting);
+        return send(res, 200, { shared: false });
+      }
+    }
     if (action === 'finish' && m === 'POST') {
       const body = await readJson(req);
       if (meeting.status === 'recording' || meeting.status === 'interrupted') {
@@ -918,6 +1236,27 @@ const MEETING_FILES = new Set([
   'analysis.json',
 ]);
 
+async function serveShared(res, token) {
+  const want = Buffer.from(token);
+  const meeting = (await listMeetings()).find((m) => {
+    const t = m.share?.token;
+    if (typeof t !== 'string' || t.length !== token.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(t), want);
+  });
+  if (!meeting || meeting.status !== 'ready')
+    throw new HttpError(404, 'Havola topilmadi yoki o‘chirilgan');
+  const p = await loadProposal(meeting);
+  if (!p) throw new HttpError(404, 'Topilmadi');
+  return sendHtml(
+    res,
+    renderProposal(p.kp, meeting, { branding: docSettingsFor(meeting).branding }),
+    {
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    },
+  );
+}
+
 async function route(req, res) {
   // Konteyner/proksi holat tekshiruvi: hech qanday ma'lumot qaytarmaydi, Host tekshirilmaydi.
   if (req.url === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
@@ -926,6 +1265,9 @@ async function route(req, res) {
   if (billing && req.method === 'POST' && (await handlePaymentCallback(req, res))) return;
   assertAllowed(req);
   const url = new URL(req.url, `http://localhost:${PORT}`);
+  // Mijozga yuborilgan KP havolasi: kirishsiz, faqat KP (ichki ma'lumotlarsiz).
+  const sm = url.pathname.match(/^\/s\/([A-Za-z0-9_-]{20,40})$/);
+  if (sm && (req.method === 'GET' || req.method === 'HEAD')) return serveShared(res, sm[1]);
   if (auth && (await handleAuth(req, res, url))) return;
   if (!auth) req.user = LOCAL_USER;
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
@@ -945,10 +1287,36 @@ async function route(req, res) {
   // /m/<id>/<fayl>
   const mm = url.pathname.match(/^\/m\/([^/]+)\/([^/]+)$/);
   if (mm) {
-    if (!isValidMeetingId(mm[1]) || !MEETING_FILES.has(mm[2]))
+    if (!isValidMeetingId(mm[1]) || !(MEETING_FILES.has(mm[2]) || mm[2] === 'kp.html'))
       throw new HttpError(404, 'Topilmadi');
     const owned = await loadMeeting(mm[1]).catch(() => null);
     if (!owned || !canAccess(req.user, owned)) throw new HttpError(404, 'Topilmadi');
+    if (mm[2] === 'kp.html') {
+      const p = await loadProposal(owned);
+      if (!p) throw new HttpError(404, 'Topilmadi');
+      return sendHtml(
+        res,
+        renderProposal(p.kp, owned, { branding: docSettingsFor(owned).branding }),
+      );
+    }
+    // Prezentatsiya saqlangan tahlildan har safar yig'iladi: qisqa (kompaniya bo'limlari) yoki ?full=1 — to'liq.
+    if (mm[2] === 'presentation.html' && !url.searchParams.has('download')) {
+      const analysis = owned.status === 'ready' ? await readAnalysis(owned.id) : null;
+      if (analysis) {
+        const full = url.searchParams.get('full') === '1';
+        const d = docSettingsFor(owned);
+        return sendHtml(
+          res,
+          renderPresentation(
+            analysis,
+            owned,
+            full
+              ? {}
+              : { short: true, sections: d.sections || DEFAULT_SECTIONS, fullHref: '?full=1' },
+          ),
+        );
+      }
+    }
     return serveFile(
       res,
       meetingFile(mm[1], mm[2]),

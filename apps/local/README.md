@@ -27,7 +27,24 @@ Har bir suhbat uchun slaydlar (strelkalar bilan varaqlanadi, «PDF» tugmasi bil
 | **Road map**                 | Bosqichlar va vaqt oralig‘i                                              |
 | Keyingi qadamlar             | Yaqin 1–2 haftada qilinadigan ishlar                                     |
 
+Prezentatsiya standart holda **qisqa** (4–5 slayd: xulosa, kim nima qiladi, qarorlar, keyingi qadamlar). Qaysi bo‘limlar chiqishini **Kompaniya** oynasida tanlash mumkin; barcha bo‘limli **to‘liq versiya** alohida havolada (`?full=1`).
+
+**Mijozga KP** — suhbatdan avtomatik tayyorlanadigan bir sahifali tijorat taklifi: mijozning vazifasi, taklifimiz, muddatlar, narx, shartlar, keyingi qadamlar. Yuborishdan oldin tahrirlanadi, PDF qilinadi yoki kirishsiz havola (`/s/…`) bilan yuboriladi. KP’ga risklar, ichki vazifalar va transkript tushmaydi; havolani istalgan payt o‘chirish mumkin.
+
 Qo‘shimcha: to‘liq **transkript** (vaqt belgilari bilan) va Telegram/pochtaga yopishtirish uchun **matnli xulosa**.
+
+### Kompaniyalar va tariflar (server rejimi)
+
+Har bir ro‘yxatdan o‘tgan hisob — alohida kompaniya. Tarif, bepul limit va soatlar kompaniyaga umumiy.
+
+| Tarif | O‘rinlar | Analitika | KP’da «Tinglovchi» yozuvisiz |
+| ----- | -------- | --------- | ---------------------------- |
+| Bepul | 1        | —         | —                            |
+| Start | 1        | —         | —                            |
+| Pro   | 3        | ✓         | ✓                            |
+| Jamoa | 5        | ✓         | ✓                            |
+
+Kompaniya egasi a’zolarni qo‘shadi va o‘chiradi. Egasi kompaniyaning barcha suhbatlarini ko‘radi, a’zo faqat o‘zinikini (egasi «suhbatlarni ulashish»ni yoqsa — hammasini). Suhbatni faqat muallifi yoki egasi o‘chiradi va qayta tahlil qiladi. Boshqa kompaniyalar hech narsani ko‘rmaydi.
 
 Namuna prezentatsiyani dastur ichida ko‘rish mumkin: **Suhbatlar → Namuna prezentatsiya**.
 
@@ -92,6 +109,7 @@ Suhbat-AI/
     analysis.json                  ← tahlil (tuzilgan ma’lumot)
     presentation.html              ← prezentatsiya (internetisiz ochiladi, yuborish mumkin)
     xulosa.md                      ← matnli xulosa
+    kp.json                        ← tahrirlangan KP (bo‘lsa)
 ```
 
 `presentation.html` — mustaqil fayl: uni mijozga yoki jamoaga shundayligicha yuborish mumkin.

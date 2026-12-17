@@ -392,6 +392,56 @@ test('ochiq yozuvlar daqiqani band qiladi: bir soat ikki marta ishlatilmaydi', a
   assert.equal((await chunk(json(b).meeting.id, 4 * 60_000)).status, 409);
 });
 
+test('eski foydalanuvchilar fayli: har bir hisob o‘z kompaniyasining egasiga aylanadi, tarif kompaniyaga ko‘chadi', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suhbat-migr-'));
+  try {
+    const until = new Date(Date.now() + 5 * 86400_000).toISOString();
+    fs.writeFileSync(
+      path.join(dir, 'foydalanuvchilar.json'),
+      JSON.stringify({
+        users: [
+          {
+            username: 'eski1',
+            name: 'Eski',
+            salt: 'aa',
+            hash: 'bb',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            company: 'Eski MChJ',
+            team: 'Ali',
+            quota: 2,
+            used: 1,
+            minutesUsed: 30,
+            plan: 'team',
+            planUntil: until,
+            periodMinutes: 10,
+            extraMinutes: 60,
+            signup: true,
+          },
+        ],
+      }),
+    );
+    const { plans } = loadPlans({});
+    const users = createUsers({ dataDir: dir, plans, freeMaxMinutes: 60 });
+    const u = users.get('eski1');
+    assert.equal(u.role, 'owner');
+    assert.equal(u.company, 'Eski MChJ');
+    assert.equal(u.team, 'Ali');
+    assert.equal(u.plan, 'team');
+    assert.equal(u.extraMinutes, 60);
+    assert.equal(u.used, 1);
+    const org = users.org(u.orgId);
+    assert.equal(org.features.seats, 5);
+    assert.equal(org.features.analytics, true);
+    await new Promise((r) => setTimeout(r, 50));
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'foydalanuvchilar.json'), 'utf8'));
+    assert.equal(saved.orgs.length, 1);
+    assert.equal(saved.users[0].plan, undefined, 'tarif endi kompaniyada');
+    assert.equal(saved.users[0].orgId, org.id);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('bir vaqtda yuklangan fayllar bitta qoldiqni ikki marta ishlata olmaydi', async () => {
   const res = await post(
     '/api/signup',
@@ -473,3 +523,27 @@ function wav(seconds) {
   b.writeUInt32LE(data, 40);
   return b;
 }
+
+test('o‘chirilgan a’zoning ochiq suhbati kompaniya hisobidan yechiladi', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suhbat-rm-'));
+  try {
+    const { plans } = loadPlans({});
+    const users = createUsers({ dataDir: dir, plans, freeMaxMinutes: 60 });
+    await users.add({ username: 'boss', name: 'B', password: 'boss-paroli-12', company: 'B MChJ' });
+    await users.applyPurchase('boss', { item: 'pro', qty: 1 });
+    await users.addMember('boss', { username: 'ketgan', name: 'K', password: 'ketgan-paroli-1' });
+    const orgId = users.get('boss').orgId;
+    await users.removeMember('boss', 'ketgan');
+    const before = users.org(orgId).periodMinutes || 0;
+    const r = await users.consume('ketgan', 30 * 60_000, { orgId });
+    assert.equal(r.source, 'plan');
+    assert.equal(users.org(orgId).periodMinutes, before + 30);
+    assert.equal(
+      await users.consume('ketgan', 60_000),
+      null,
+      'kompaniyasiz — hech narsa yechilmaydi',
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

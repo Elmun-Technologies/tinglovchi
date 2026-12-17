@@ -24,6 +24,7 @@
         <button id="btn-history" class="ghost" type="button">
           Suhbatlar <span id="history-count"></span>
         </button>
+        <button id="btn-org" class="ghost" type="button" hidden>Kompaniya</button>
         <button id="btn-settings" class="ghost" type="button" aria-label="Sozlamalar">
           ⚙ Sozlamalar
         </button>
@@ -83,7 +84,9 @@
         <a id="btn-open" class="primary" href="#" target="_blank" rel="noopener"
           >Prezentatsiyani ochish</a
         >
+        <button id="btn-kp" class="ghost" type="button">Mijozga KP tayyorlash</button>
         <div class="links">
+          <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq prezentatsiya</a>
           <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
           <a id="lnk-tr" href="#" target="_blank" rel="noopener">Transkript</a>
         </div>
@@ -255,6 +258,122 @@
           <button type="submit" class="primary small" id="profile-save">Saqlash</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Mijozga tijorat taklifi (KP): tahlildan avtomatik, tahrirlanadi, havola bilan yuboriladi -->
+    <dialog id="kp" class="wide">
+      <form id="kp-form">
+        <h3>Mijozga KP</h3>
+        <p class="hint left">
+          Suhbatdan avtomatik tayyorlandi. Tahrirlang, so‘ng havolani mijozga yuboring yoki PDF
+          qilib saqlang. Ichki ma’lumotlar (risklar, ichki vazifalar, transkript) KP’ga tushmaydi.
+        </p>
+        <label>Sarlavha <input name="title" type="text" maxlength="160" /></label>
+        <div class="two">
+          <label>Mijoz <input name="client" type="text" maxlength="120" /></label>
+          <label>Kompaniyangiz <input name="company" type="text" maxlength="120" /></label>
+        </div>
+        <label>Kirish so‘zi <textarea name="intro" rows="3" maxlength="2000"></textarea></label>
+        <label
+          >Mijozning vazifasi <small>— har qatorda bittadan</small>
+          <textarea name="needs" rows="4"></textarea>
+        </label>
+        <label
+          >Biz taklif qilamiz <small>— har qatorda bittadan</small>
+          <textarea name="offer" rows="4"></textarea>
+        </label>
+        <div class="two">
+          <label
+            >Muddatlar <small>— «bosqich — muddat»</small>
+            <textarea name="timeline" rows="3"></textarea>
+          </label>
+          <label
+            >Narx <small>— «nomi — summa»</small>
+            <textarea name="price" rows="3"></textarea>
+          </label>
+        </div>
+        <label>Shartlar <textarea name="terms" rows="2" maxlength="2000"></textarea></label>
+        <label
+          >Keyingi qadamlar <small>— har qatorda bittadan</small>
+          <textarea name="nextSteps" rows="3"></textarea>
+        </label>
+        <label>Aloqa <input name="contact" type="text" maxlength="300" /></label>
+        <div id="kp-share" class="kp-share" hidden>
+          <input id="kp-link" type="text" readonly aria-label="KP havolasi" />
+          <button type="button" class="ghost" id="kp-copy">Nusxalash</button>
+          <button type="button" class="ghost" id="kp-unshare">O‘chirish</button>
+        </div>
+        <p id="kp-err" class="login-err" role="alert" hidden></p>
+        <div class="dialog-actions wrap">
+          <button type="button" class="ghost" id="kp-close">Yopish</button>
+          <button type="button" class="ghost" id="kp-reset">Qoralamaga qaytarish</button>
+          <button type="button" class="ghost" id="kp-preview">Ko‘rish / PDF</button>
+          <button type="button" class="ghost" id="kp-share-btn">Havola yaratish</button>
+          <button type="submit" class="primary small" id="kp-save">Saqlash</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Kompaniya: a'zolar, prezentatsiya va KP sozlamalari, analitika -->
+    <dialog id="org" class="wide">
+      <h3 id="org-title">Kompaniya</h3>
+      <p id="org-seats" class="hint left"></p>
+      <section id="org-settings" class="org-sec">
+        <h4>Prezentatsiya bo‘limlari</h4>
+        <p class="hint left">
+          Belgilanganlari qisqa prezentatsiyada chiqadi. To‘liq versiya har doim alohida havolada.
+        </p>
+        <div id="org-sections" class="checks"></div>
+        <label
+          >KP oxiridagi aloqa satri
+          <input
+            id="org-contact"
+            type="text"
+            maxlength="300"
+            placeholder="+998 90 123 45 67, info@kompaniya.uz"
+          />
+        </label>
+        <label id="org-share-row" class="check-row"
+          ><input id="org-share" type="checkbox" /> Jamoa a’zolari bir-birining suhbatlarini
+          ko‘rsin</label
+        >
+        <div class="dialog-actions">
+          <button type="button" class="primary small" id="org-save">Saqlash</button>
+        </div>
+      </section>
+      <section id="org-members-box" class="org-sec" hidden>
+        <h4>Jamoa a’zolari</h4>
+        <div id="org-members" class="users-list"></div>
+        <form id="member-form" class="user-form">
+          <input
+            name="username"
+            type="text"
+            placeholder="Login (masalan: dilnoza)"
+            required
+            autocapitalize="none"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <input name="name" type="text" placeholder="Ismi" autocomplete="off" />
+          <input
+            name="password"
+            type="password"
+            placeholder="Vaqtinchalik parol (kamida 8 belgi)"
+            required
+            minlength="8"
+            autocomplete="new-password"
+          />
+          <button type="submit" class="primary small">A’zo qo‘shish</button>
+        </form>
+      </section>
+      <section class="org-sec">
+        <h4>Analitika</h4>
+        <div id="org-analytics" class="analytics"></div>
+      </section>
+      <p id="org-err" class="login-err" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" id="org-close">Yopish</button>
+      </div>
     </dialog>
 
     <script src="app.js" type="module"></script>
