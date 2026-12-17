@@ -592,3 +592,42 @@ dialog select:focus {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+.quota-note .link,
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.plan-box {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.plan-box h4 {
+  margin: 0 0 4px;
+}
+.plan-list {
+  display: grid;
+  gap: 8px;
+}
+.plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-row small {
+  color: var(--muted);
+}
+.plan-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}

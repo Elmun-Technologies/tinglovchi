@@ -54,6 +54,8 @@ const { checkAnthropic } = await import('./lib/analyze.mjs');
 const { DEMO_ANALYSIS } = await import('./lib/demo.mjs');
 const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
+const { loadPlans, PLAN_DAYS } = await import('./lib/plans.mjs');
+const { billingConfig, createBilling } = await import('./lib/billing.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -77,6 +79,16 @@ const FREE_MEETINGS = envInt('SUHBAT_FREE_MEETINGS', 2);
 const FREE_MAX_MINUTES = envInt('SUHBAT_FREE_MAX_MINUTES', 60);
 // Limit tugaganda mijozga ko'rsatiladigan aloqa (masalan, Telegram yoki telefon).
 const CONTACT = (process.env.SUHBAT_CONTACT || '').trim().slice(0, 200);
+// Tariflar va to'lovlar (Payme/Click). Merchant ma'lumotlari berilmasa, to'lov tugmalari ko'rinmaydi.
+let PRICING;
+try {
+  PRICING = loadPlans();
+} catch (err) {
+  console.error(`\n  XATO: ${err.message}\n`);
+  process.exit(1);
+}
+const BILLING_CONFIG = billingConfig();
+let billing = null;
 // Lokal rejimda (shu kompyuterda) bitta foydalanuvchi bor va u hamma narsaga ega.
 const LOCAL_USER = { username: ADMIN_USER, name: '', admin: true };
 function fatal(msg) {
@@ -94,7 +106,23 @@ if (SERVER_MODE) {
   const password = process.env.SUHBAT_PASSWORD || '';
   if (password.length < 10)
     fatal('Server rejimida SUHBAT_PASSWORD kamida 10 belgidan iborat bo‘lishi shart.');
-  users = createUsers({ dataDir: DATA_DIR, reserved: [ADMIN_USER] });
+  users = createUsers({
+    dataDir: DATA_DIR,
+    reserved: [ADMIN_USER],
+    plans: PRICING.plans,
+    planDays: PLAN_DAYS,
+    freeMaxMinutes: FREE_MAX_MINUTES,
+  });
+  if (BILLING_CONFIG.payme || BILLING_CONFIG.click)
+    billing = createBilling({
+      dataDir: DATA_DIR,
+      users,
+      pricing: PRICING,
+      config: BILLING_CONFIG,
+      publicUrl: PUBLIC_URL,
+      onPaid: (o) =>
+        console.log(`  To‘lov qabul qilindi: ${o.provider} ${o.id} ${o.username} ${o.amount} so‘m`),
+    });
   auth = createAuth({
     password,
     adminUser: ADMIN_USER,
@@ -324,12 +352,28 @@ function publicMeeting(m) {
 function account(user) {
   const u = !user.admin && users ? users.get(user.username) : null;
   const limited = Boolean(u && Number.isInteger(u.quota));
+  const allow = u ? users.allowance(user.username) : { kind: 'unlimited', maxMinutes: null };
   return {
     company: u?.company || '',
     team: u?.team || '',
     quota: limited ? u.quota : null,
     used: u?.used || 0,
-    maxMinutes: limited && FREE_MAX_MINUTES ? FREE_MAX_MINUTES : null,
+    maxMinutes: allow.maxMinutes ?? null,
+    allowance: allow.kind,
+    minutesLeft: allow.minutesLeft ?? null,
+    plan: u?.plan && u.planUntil && Date.parse(u.planUntil) > Date.now() ? u.plan : null,
+    planUntil: u?.planUntil || null,
+    extraMinutes: u?.extraMinutes || 0,
+  };
+}
+
+/** Tariflar ro'yxati va qaysi to'lov usullari yoqilgani (mijoz UI uchun). */
+function billingInfo() {
+  return {
+    plans: Object.values(PRICING.plans),
+    extraHourPrice: PRICING.extraHourPrice,
+    planDays: PLAN_DAYS,
+    providers: billing ? billing.providers() : { payme: false, click: false },
   };
 }
 
@@ -340,6 +384,7 @@ function publicSettings(user = LOCAL_USER) {
     contact: CONTACT,
     demo: DEMO,
     serverMode: SERVER_MODE,
+    billing: SERVER_MODE ? billingInfo() : null,
   };
   // Xodim/mijoz: operatorning kompaniyasi, kalitlari va papkasi haqida hech narsa ko'rmaydi.
   if (!user.admin) return base;
@@ -376,13 +421,20 @@ async function assertQuota(user) {
   ).length;
   if (users.canStart(user.username, open)) return;
   const u = users.get(user.username);
-  throw new HttpError(
-    402,
-    `Bepul suhbatlar soni tugadi (${u?.quota ?? 0} ta).` +
-      (CONTACT
-        ? ` Davom ettirish uchun biz bilan bog‘laning: ${CONTACT}`
-        : ' Davom ettirish uchun administrator bilan bog‘laning.'),
-  );
+  const planOn = u?.plan && u.planUntil && Date.parse(u.planUntil) > Date.now();
+  const head = planOn
+    ? 'Tarifingizdagi daqiqalar tugadi.'
+    : u?.plan
+      ? 'Tarifingiz muddati tugadi.'
+      : `Bepul suhbatlar soni tugadi (${u?.quota ?? 0} ta).`;
+  const tail = billing
+    ? planOn
+      ? ' Davom ettirish uchun «Profil»da qo‘shimcha soat sotib oling.'
+      : ' Davom ettirish uchun «Profil»da tarif tanlang.'
+    : CONTACT
+      ? ` Davom ettirish uchun biz bilan bog‘laning: ${CONTACT}`
+      : ' Davom ettirish uchun administrator bilan bog‘laning.';
+  throw new HttpError(402, head + tail);
 }
 
 /** Suhbat birinchi marta tahlilga yuborilganda limitdan bitta ayiriladi (qayta tahlil hisoblanmaydi). */
@@ -395,9 +447,9 @@ async function charge(meeting) {
 
 /** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null. */
 function maxDurationMs(username) {
-  if (!users || !FREE_MAX_MINUTES) return null;
-  const u = users.get(username);
-  return u && Number.isInteger(u.quota) ? FREE_MAX_MINUTES * 60_000 : null;
+  if (!users) return null;
+  const max = users.allowance(username).maxMinutes;
+  return max ? max * 60_000 : null;
 }
 
 async function handleChunk(req, res, url, meeting, body) {
@@ -417,7 +469,7 @@ async function handleChunk(req, res, url, meeting, body) {
   const limit = maxDurationMs(ownerOf(meeting));
   // Brauzer limitda o'zi to'xtaydi; 2 daqiqa zaxira — kechikkan parchalar yo'qolmasin.
   if (limit && elapsedMs > limit + 120_000)
-    throw new HttpError(409, 'Bepul suhbat uchun vaqt chegarasi tugadi');
+    throw new HttpError(409, 'Hisobingizdagi vaqt chegarasi tugadi');
 
   let seg = meeting.segments.find((s) => s.index === index);
   if (!seg) {
@@ -482,7 +534,7 @@ async function handleUpload(req, res, url) {
   if (limit && durationClaim > limit)
     throw new HttpError(
       413,
-      `Bepul hisobda fayl ${FREE_MAX_MINUTES} daqiqadan uzun bo‘lmasin. Uzunroq suhbat uchun biz bilan bog‘laning.`,
+      `Hisobingizda ${Math.round(limit / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`,
     );
   const meeting = await createMeeting({
     owner: req.user.username,
@@ -552,9 +604,103 @@ async function handleUsers(req, res, parts) {
       const body = await readJson(req);
       return send(res, 200, { user: await users.setQuota(username, body.quota) });
     }
+    if (parts.length === 4 && parts[3] === 'plan' && req.method === 'POST') {
+      // Qo'lda tarif berish (masalan, bank o'tkazmasi bilan to'lagan kompaniya uchun).
+      const body = await readJson(req);
+      const item = String(body.item || '');
+      if (!PRICING.plans[item] && item !== 'hour') throw new HttpError(400, 'Noma’lum tarif');
+      const qty = Number(body.qty) || 1;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 50)
+        throw new HttpError(400, 'Miqdor noto‘g‘ri');
+      return send(res, 200, { user: await users.applyPurchase(username, { item, qty }) });
+    }
   } catch (err) {
     if (err instanceof UserError) throw new HttpError(err.status, err.message);
     throw err;
+  }
+  throw new HttpError(404, 'Topilmadi');
+}
+
+/** Payme (JSON-RPC) va Click (prepare/complete) chaqiruvlari. true — so'rov shu yerda javob oldi. */
+async function handlePaymentCallback(req, res) {
+  const pathname = String(req.url || '').split('?')[0];
+  if (pathname === '/api/payme') {
+    let body = null;
+    try {
+      body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8'));
+    } catch {
+      return (
+        send(res, 200, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Parse error' },
+        }),
+        true
+      );
+    }
+    let reply;
+    try {
+      reply = await billing.payme(req.headers, body);
+    } catch (err) {
+      console.error('  Payme xatosi:', err.message);
+      reply = {
+        jsonrpc: '2.0',
+        id: body?.id ?? null,
+        error: { code: -32400, message: 'System error' },
+      };
+    }
+    send(res, 200, reply);
+    return true;
+  }
+  const cm = pathname.match(/^\/api\/click\/(prepare|complete)$/);
+  if (cm) {
+    const raw = (await readBody(req, 64 * 1024)).toString('utf8');
+    const type = String(req.headers['content-type'] || '');
+    let params;
+    if (type.includes('application/json')) {
+      try {
+        params = JSON.parse(raw);
+      } catch {
+        params = {};
+      }
+    } else params = Object.fromEntries(new URLSearchParams(raw));
+    let reply;
+    try {
+      reply = await billing.click(cm[1] === 'prepare' ? 0 : 1, params);
+    } catch (err) {
+      console.error('  Click xatosi:', err.message);
+      reply = { error: -7, error_note: 'Failed to update user' };
+    }
+    send(res, 200, reply);
+    return true;
+  }
+  return false;
+}
+
+/** Mijoz: tarif yoki qo'shimcha soat uchun to'lov havolasi; o'z buyurtmalari. */
+async function handleBilling(req, res, parts) {
+  if (!SERVER_MODE) throw new HttpError(404, 'Topilmadi');
+  if (parts[2] === 'orders' && req.method === 'GET')
+    return send(res, 200, { orders: billing ? billing.ordersOf(req.user.username) : [] });
+  if (parts[2] === 'checkout' && req.method === 'POST') {
+    if (req.user.admin) throw new HttpError(400, 'Administrator hisobi uchun to‘lov kerak emas');
+    if (!billing)
+      throw new HttpError(
+        503,
+        'Onlayn to‘lov hali yoqilmagan.' + (CONTACT ? ` Biz bilan bog‘laning: ${CONTACT}` : ''),
+      );
+    const body = await readJson(req);
+    try {
+      const { order, url } = await billing.createOrder(req.user.username, {
+        item: String(body.item || ''),
+        qty: Number(body.qty) || 1,
+        provider: String(body.provider || ''),
+      });
+      return send(res, 200, { order, url });
+    } catch (err) {
+      if (err.status) throw new HttpError(err.status, err.message);
+      throw err;
+    }
   }
   throw new HttpError(404, 'Topilmadi');
 }
@@ -608,6 +754,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { settings: publicSettings(req.user) });
   }
+  if (parts[1] === 'billing') return handleBilling(req, res, parts);
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
@@ -720,6 +867,8 @@ async function route(req, res) {
   // Konteyner/proksi holat tekshiruvi: hech qanday ma'lumot qaytarmaydi, Host tekshirilmaydi.
   if (req.url === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
     return send(res, shuttingDown ? 503 : 200, { ok: !shuttingDown });
+  // To'lov tizimlarining serverdan-serverga chaqiruvlari: Origin yo'q, o'z imzosi/paroli bilan tekshiriladi.
+  if (billing && req.method === 'POST' && (await handlePaymentCallback(req, res))) return;
   assertAllowed(req);
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (auth && (await handleAuth(req, res, url))) return;
