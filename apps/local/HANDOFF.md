@@ -66,6 +66,9 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 | `SUHBAT_FREE_MEETINGS`                                               | Yangi mijozga bepul suhbatlar soni (standart `2`)                          |
 | `SUHBAT_FREE_MAX_MINUTES`                                            | Limitli hisobda bitta suhbat chegarasi, daqiqa (standart `60`; `0` — yo‘q) |
 | `SUHBAT_CONTACT`                                                     | Limit tugaganda ko‘rsatiladigan aloqa (masalan, `@suhbat_support`)         |
+| `SUHBAT_PLANS_JSON`, `SUHBAT_EXTRA_HOUR_PRICE`                       | Tarif narxi/daqiqasini almashtirish (standart: Start/Pro/Jamoa, 15 000)    |
+| `PAYME_MERCHANT_ID`, `PAYME_KEY`, `PAYME_TEST=1`                     | Payme kassasi (berilmasa Payme tugmasi chiqmaydi; `TEST` — sinov kassasi)  |
+| `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY`          | Click kassasi (berilmasa Click tugmasi chiqmaydi)                          |
 
 ## 5. Holat (nima tasdiqlangan, nima yo‘q)
 
@@ -200,3 +203,25 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
   vaqt chegarasi; internetsiz STOP qotib qolmaydi («Keyinroq yuborish»); pauzadagi yozuv mikrofon qayta
   ulanganda yozilmaydi; iOS uchun `audio/mp4` qabul qilinadi.
 - **CI:** `.github/workflows/local-ci.yml` — har PR’da `apps/local` testlari va Prettier.
+
+## Tariflar va to‘lov (2026-12-17)
+
+- **Tariflar** (`lib/plans.mjs`, «Narx va obuna variantlari» hujjatining A varianti): Start 99 000 so‘m —
+  6 soat, Pro 249 000 — 16 soat, Jamoa 690 000 — 45 soat, har biri 30 kun; qo‘shimcha soat 15 000 so‘m
+  (muddatsiz). Narxlarni kodni o‘zgartirmasdan `SUHBAT_PLANS_JSON` bilan almashtirish mumkin.
+- **Hisob** (`lib/users.mjs`, `allowance`): faol tarif bo‘lsa — avval tarif daqiqalari, keyin qo‘shimcha
+  soatlar; tarif bo‘lmasa — bepul suhbatlar (`quota`), keyin qo‘shimcha soatlar. Yozuv qolgan daqiqada o‘zi
+  to‘xtaydi (`maxMinutes`). Administrator qo‘shgan cheklovsiz xodimlarga hech narsa hisoblanmaydi.
+- **To‘lov** (`lib/billing.mjs`): mijoz «Profil» oynasida tarif yoki soatni tanlab Payme yoki Click
+  sahifasiga o‘tadi (`POST /api/billing/checkout`). Tarif faqat to‘lov tizimi serverimizga tasdiq
+  yuborgandan keyin yoqiladi:
+  - Payme Merchant API: `POST /api/payme` (Basic `Paycom:PAYME_KEY`; summa tiyinda; 12 soat muddat).
+    Payme kabinetida endpoint sifatida `https://<domen>/api/payme`, hisob maydoni `order_id`.
+  - Click SHOP API: `POST /api/click/prepare` va `/api/click/complete` (md5 imzo `CLICK_SECRET_KEY` bilan).
+  - Buyurtmalar `DATA_DIR/tolovlar.json` da. Bajarilgan to‘lovni Payme bekor qila olmaydi (`-31007`) —
+    pulni qaytarish qo‘lda.
+- **Qo‘lda tarif:** administrator «Xodimlar» ro‘yxatida «Tarif» tugmasi (`POST /api/users/:login/plan`,
+  masalan `pro` yoki `hour 3`) — bank o‘tkazmasi bilan to‘lagan kompaniya uchun.
+- **Hali yo‘q:** avtomatik oylik yechish (Payme Subscribe / karta saqlash) — har oy qo‘lda to‘lanadi;
+  «Jamoa» tarifida 5 ta foydalanuvchi bitta hisobda (hozir tarif bitta loginga beriladi); haqiqiy Payme/Click
+  kassasida sinov (kodlar sinovda o‘zimiz hisoblagan imzolar bilan tekshirilgan, `test/billing.test.mjs`).
