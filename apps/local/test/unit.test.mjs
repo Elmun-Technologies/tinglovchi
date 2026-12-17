@@ -213,6 +213,18 @@ test('KP qoralamasi: mijoz talablari, kelishuvlar, narx; risklar va ichki ma’l
   assert.ok(!html.includes('Tinglovchi orqali tayyorlandi'));
   assert.ok(!html.includes(DEMO_ANALYSIS.risks[0].risk));
   assert.ok(renderProposal(kp, meeting).includes('Tinglovchi orqali tayyorlandi'));
+  // Mijoz tomonidan talab bo'lmasa, ichki talablar KP'ga tushmaydi.
+  const internalOnly = draftProposal(
+    {
+      ...DEMO_ANALYSIS,
+      requirements: [
+        { requirement: 'Ichki talab', side: 'biz' },
+        { requirement: 'Sir', side: 'nomalum' },
+      ],
+    },
+    meeting,
+  );
+  assert.deepEqual(internalOnly.needs, []);
   const evil = sanitizeProposal({ title: '<script>x</script>', needs: ['a'.repeat(999), 5, null] });
   assert.equal(evil.needs[0].length, 300);
   assert.ok(!renderProposal(evil, meeting).includes('<script>x'));

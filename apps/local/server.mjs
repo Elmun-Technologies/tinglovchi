@@ -574,7 +574,7 @@ async function charge(meeting) {
   if (meeting.charged) return;
   meeting.charged = true;
   if (users && ownerOf(meeting) !== ADMIN_USER)
-    await users.consume(ownerOf(meeting), meeting.durationMs);
+    await users.consume(ownerOf(meeting), meeting.durationMs, { orgId: meetingOrg(meeting) });
 }
 
 /** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null.

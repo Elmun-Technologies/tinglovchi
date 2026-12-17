@@ -523,3 +523,27 @@ function wav(seconds) {
   b.writeUInt32LE(data, 40);
   return b;
 }
+
+test('o‘chirilgan a’zoning ochiq suhbati kompaniya hisobidan yechiladi', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suhbat-rm-'));
+  try {
+    const { plans } = loadPlans({});
+    const users = createUsers({ dataDir: dir, plans, freeMaxMinutes: 60 });
+    await users.add({ username: 'boss', name: 'B', password: 'boss-paroli-12', company: 'B MChJ' });
+    await users.applyPurchase('boss', { item: 'pro', qty: 1 });
+    await users.addMember('boss', { username: 'ketgan', name: 'K', password: 'ketgan-paroli-1' });
+    const orgId = users.get('boss').orgId;
+    await users.removeMember('boss', 'ketgan');
+    const before = users.org(orgId).periodMinutes || 0;
+    const r = await users.consume('ketgan', 30 * 60_000, { orgId });
+    assert.equal(r.source, 'plan');
+    assert.equal(users.org(orgId).periodMinutes, before + 30);
+    assert.equal(
+      await users.consume('ketgan', 60_000),
+      null,
+      'kompaniyasiz — hech narsa yechilmaydi',
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

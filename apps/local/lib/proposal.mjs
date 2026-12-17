@@ -35,7 +35,8 @@ export function draftProposal(analysis = {}, meeting = {}, { company = '', conta
   const a = analysis || {};
   const client = filled(a.client) ? a.client : '';
   const clientReqs = arr(a.requirements).filter((r) => r && r.side === 'mijoz');
-  const needs = (clientReqs.length ? clientReqs : arr(a.requirements))
+  // Faqat mijoz tomonidagi talablar: bizning ichki talablarimiz va noma'lumlari mijozga ketmasin.
+  const needs = clientReqs
     .slice(0, 6)
     .map((r) => (filled(r.details) ? `${r.requirement} — ${r.details}` : r.requirement))
     .filter(filled);

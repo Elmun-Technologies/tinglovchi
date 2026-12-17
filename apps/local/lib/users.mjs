@@ -430,12 +430,13 @@ export function createUsers({
     },
 
     /** Suhbat tahlilga yuborilganda kompaniya limitidan ayiriladi va daqiqalari hisobga qo'shiladi. */
-    async consume(username, durationMs = 0) {
+    async consume(username, durationMs = 0, { orgId } = {}) {
       const u = find(username);
-      if (!u) return null;
-      const o = orgOfUser(u);
+      // Muallif kompaniyadan o'chirilgan bo'lsa ham suhbat kompaniyada qoladi — hisob kompaniyadan yechiladi.
+      const o = u ? orgOfUser(u) : orgId ? orgById(orgId) : null;
+      if (!o) return null;
       const minutes = Math.ceil(Math.max(0, Number(durationMs) || 0) / 60000);
-      u.minutesUsed = (u.minutesUsed || 0) + minutes;
+      if (u) u.minutesUsed = (u.minutesUsed || 0) + minutes;
       o.minutesUsed = (o.minutesUsed || 0) + minutes;
       let source;
       if (planActive(o)) {
