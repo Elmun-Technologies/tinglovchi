@@ -392,7 +392,7 @@ function tick() {
     if (left < 120000 && !rec.limitWarned) {
       rec.limitWarned = true;
       banner(
-        `Bepul suhbat ${settings.me.maxMinutes} daqiqa bilan cheklangan — 2 daqiqadan so‘ng yozuv o‘zi to‘xtab, tahlil boshlanadi.`,
+        `Hisobingizda ${settings.me.maxMinutes} daqiqa bor — 2 daqiqadan so‘ng yozuv o‘zi to‘xtab, tahlil boshlanadi.`,
         { error: true },
       );
     }
@@ -915,20 +915,136 @@ function renderHistory() {
   }
 }
 
-// Limitli (bepul) hisob: nechta suhbat qolgani bosh sahifada ko'rinib tursin.
+const fmtSum = (n) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so‘m`;
+const fmtHours = (min) => {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? `${h} soat${m ? ` ${m} daqiqa` : ''}` : `${m} daqiqa`;
+};
+const fmtDay = (iso) =>
+  new Date(iso).toLocaleDateString('uz-UZ', { day: 'numeric', month: 'long', year: 'numeric' });
+const canBuy = () => Boolean(settings?.billing && !settings.me?.admin);
+
+// Limitli hisob: nechta suhbat yoki daqiqa qolgani bosh sahifada ko'rinib tursin.
 function renderQuota() {
   const me = settings?.me;
   const note = $('quota-note');
-  if (!me || !Number.isInteger(me.quota)) {
+  note.replaceChildren();
+  if (!me || me.admin || !me.allowance || me.allowance === 'unlimited') {
     note.hidden = true;
     return;
   }
-  const left = Math.max(0, me.quota - (me.used || 0));
-  const minutes = me.maxMinutes ? ` Har bir suhbat — ${me.maxMinutes} daqiqagacha.` : '';
-  note.textContent = left
-    ? `Bepul suhbatlar: ${left} / ${me.quota} qoldi.${minutes}`
-    : `Bepul suhbatlar tugadi.${settings.contact ? ` Davom ettirish uchun: ${settings.contact}` : ''}`;
+  let text;
+  if (me.allowance === 'plan' || (me.plan && me.allowance === 'none')) {
+    const plan = settings.billing?.plans.find((p) => p.id === me.plan);
+    text = `${plan?.name || 'Tarif'}: ${fmtHours(me.minutesLeft || 0)} qoldi, ${fmtDay(me.planUntil)} gacha.`;
+  } else if (me.allowance === 'free') {
+    const left = Math.max(0, me.quota - (me.used || 0));
+    const minutes = me.maxMinutes ? ` Har bir suhbat — ${me.maxMinutes} daqiqagacha.` : '';
+    text = `Bepul suhbatlar: ${left} / ${me.quota} qoldi.${minutes}`;
+  } else if (me.allowance === 'extra') {
+    text = `Qo‘shimcha vaqt: ${fmtHours(me.minutesLeft || 0)} qoldi.`;
+  } else {
+    text =
+      me.plan && !me.minutesLeft && me.planUntil && Date.parse(me.planUntil) < Date.now()
+        ? 'Tarif muddati tugadi.'
+        : 'Bepul suhbatlar tugadi.';
+    if (!canBuy() && settings.contact) text += ` Davom ettirish uchun: ${settings.contact}`;
+  }
+  note.append(text);
+  if (canBuy() && me.allowance !== 'plan') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'link';
+    btn.textContent = me.allowance === 'none' ? 'Tarif tanlash' : 'Tariflar';
+    btn.onclick = openProfile;
+    note.append(' ', btn);
+  }
   note.hidden = false;
+}
+
+// ---------------------------------------------------------------- Tarif va to'lov
+function renderPlanBox() {
+  const box = $('plan-box');
+  const b = settings?.billing;
+  const me = settings?.me || {};
+  if (!b || me.admin) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const active = me.plan && b.plans.find((p) => p.id === me.plan);
+  $('plan-status').textContent = active
+    ? `Hozir: ${active.name}, ${fmtHours(me.minutesLeft || 0)} qoldi, ${fmtDay(me.planUntil)} gacha.`
+    : me.allowance === 'free'
+      ? `Hozir: bepul (${Math.max(0, me.quota - (me.used || 0))} ta suhbat qoldi).`
+      : 'Hozir faol tarif yo‘q.';
+  const providers = Object.entries(b.providers)
+    .filter(([, on]) => on)
+    .map(([id]) => id);
+  const list = $('plan-list');
+  list.replaceChildren();
+  const row = (title, sub, item) => {
+    const el = document.createElement('div');
+    el.className = 'plan-row';
+    const text = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    const small = document.createElement('small');
+    small.textContent = sub;
+    text.append(strong, document.createElement('br'), small);
+    el.append(text);
+    const actions = document.createElement('div');
+    actions.className = 'plan-actions';
+    for (const provider of providers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost small';
+      btn.textContent = provider === 'payme' ? 'Payme' : 'Click';
+      btn.setAttribute('aria-label', `${title}: ${btn.textContent} orqali to‘lash`);
+      btn.onclick = () => checkout(item, provider, btn);
+      actions.append(btn);
+    }
+    el.append(actions);
+    list.append(el);
+  };
+  for (const p of b.plans)
+    row(`${p.name} — ${fmtSum(p.price)}`, `${fmtHours(p.minutes)} / ${b.planDays} kun`, p.id);
+  row(`1 soat qo‘shimcha — ${fmtSum(b.extraHourPrice)}`, 'Bir martalik, muddatsiz', 'hour');
+  const note = $('plan-note');
+  if (!providers.length) {
+    note.textContent = `Onlayn to‘lov tez orada yoqiladi.${settings.contact ? ` Tarif ulash uchun: ${settings.contact}` : ''}`;
+    note.hidden = false;
+  } else note.hidden = true;
+}
+
+async function checkout(item, provider, btn) {
+  btn.disabled = true;
+  $('profile-err').hidden = true;
+  try {
+    const { url } = await api('/api/billing/checkout', {
+      method: 'POST',
+      json: { item, provider },
+    });
+    window.location.assign(url);
+  } catch (err) {
+    $('profile-err').textContent = err.message;
+    $('profile-err').hidden = false;
+    btn.disabled = false;
+  }
+}
+
+// To'lov sahifasidan qaytganda: tarif to'lov tizimi tasdiqlagach yoqiladi.
+if (new URLSearchParams(window.location.search).has('tolov')) {
+  history.replaceState(null, '', window.location.pathname);
+  setTimeout(
+    () =>
+      banner(
+        'To‘lov uchun rahmat. To‘lov tizimi tasdiqlashi bilan tarif yoqiladi — bir necha daqiqa ichida.',
+      ),
+    0,
+  );
+  setTimeout(() => refresh(), 15000);
 }
 
 // ---------------------------------------------------------------- Profil (xodim/mijoz)
@@ -939,6 +1055,7 @@ function openProfile() {
   f.company.value = me.company || '';
   f.team.value = me.team || '';
   $('profile-err').hidden = true;
+  renderPlanBox();
   $('profile').showModal();
 }
 
@@ -1021,7 +1138,32 @@ async function loadUsers() {
       const who = u.name ? `${u.name} (${u.username})` : u.username;
       const org = u.company ? ` · ${u.company}` : '';
       const usage = Number.isInteger(u.quota) ? ` · ${u.used || 0}/${u.quota} suhbat` : '';
-      label.textContent = `${who}${org}${usage}`;
+      const planOn = u.plan && u.planUntil && Date.parse(u.planUntil) > Date.now();
+      const plan = planOn ? ` · ${u.plan} ${fmtDay(u.planUntil)} gacha` : '';
+      label.textContent = `${who}${org}${usage}${plan}`;
+      const grant = document.createElement('button');
+      grant.type = 'button';
+      grant.className = 'ghost';
+      grant.textContent = 'Tarif';
+      grant.hidden = !settings?.billing;
+      grant.onclick = async () => {
+        const ids = (settings.billing?.plans || []).map((p) => p.id).join(', ');
+        const answer = window.prompt(
+          `${u.username} uchun qaysi tarif yoqilsin (${ids}) yoki «hour 3» — 3 soat qo‘shimcha? To‘lovni o‘zingiz qabul qilgan bo‘lsangiz ishlating.`,
+        );
+        if (!answer) return;
+        const [item, qty] = answer.trim().toLowerCase().split(/\s+/);
+        usersError('');
+        try {
+          await api(`/api/users/${encodeURIComponent(u.username)}/plan`, {
+            method: 'POST',
+            json: { item, qty: Number(qty) || 1 },
+          });
+          loadUsers();
+        } catch (e) {
+          usersError(e.message);
+        }
+      };
       const limit = document.createElement('button');
       limit.type = 'button';
       limit.className = 'ghost';
@@ -1080,7 +1222,7 @@ async function loadUsers() {
           usersError(e.message);
         }
       };
-      row.append(label, limit, reset, remove);
+      row.append(label, limit, grant, reset, remove);
       list.append(row);
     }
   } catch (e) {

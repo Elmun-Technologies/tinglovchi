@@ -18,7 +18,15 @@ export class UserError extends Error {
 
 const hashPassword = async (password, salt) => (await scrypt(password, salt, 64)).toString('hex');
 
-export function createUsers({ dataDir, reserved = [] }) {
+const DAY_MS = 86400_000;
+
+export function createUsers({
+  dataDir,
+  reserved = [],
+  plans = {},
+  planDays = 30,
+  freeMaxMinutes = 0,
+}) {
   const file = path.join(dataDir, 'foydalanuvchilar.json');
   let users = [];
   try {
@@ -27,6 +35,7 @@ export function createUsers({ dataDir, reserved = [] }) {
     users = [];
   }
   const taken = new Set(reserved.map((r) => r.toLowerCase()));
+  const claiming = new Set(); // ro'yxatdan o'tayotgan (xeshi hali hisoblanayotgan) loginlar
   let chain = Promise.resolve();
 
   const save = () => {
@@ -52,8 +61,47 @@ export function createUsers({ dataDir, reserved = [] }) {
     used: u.used || 0,
     // Hisob-kitob uchun: tahlilga yuborilgan audio, daqiqada (suhbat qanchalik uzun bo'lsa — shuncha).
     minutesUsed: u.minutesUsed || 0,
+    plan: u.plan || null,
+    planUntil: u.planUntil || null,
+    periodMinutes: u.periodMinutes || 0,
+    extraMinutes: u.extraMinutes || 0,
     signup: Boolean(u.signup),
   });
+
+  const planActive = (u, now = Date.now()) =>
+    Boolean(u.plan && plans[u.plan] && u.planUntil && Date.parse(u.planUntil) > now);
+
+  /**
+   * Foydalanuvchi hozir nima qila oladi:
+   *  unlimited — administrator qo'shgan xodim (limit yo'q);
+   *  plan — faol tarif (oylik daqiqalar + sotib olingan qo'shimcha soatlar);
+   *  free — bepul suhbatlar qolgan; extra — tarif yo'q, lekin qo'shimcha soat bor; none — hech narsa qolmagan.
+   */
+  // reserved — hali hisoblanmagan ochiq suhbatlar soni; reservedMinutes — ularning daqiqalari
+  // (tarif/qo'shimcha soat daqiqalari ular uchun band, yangi suhbatga berilmaydi).
+  const allowanceOf = (u, reserved = 0, reservedMinutes = 0) => {
+    if (!u) return { kind: 'unlimited', maxMinutes: null };
+    const extra = u.extraMinutes || 0;
+    if (planActive(u)) {
+      const minutesLeft = Math.max(
+        0,
+        Math.max(0, plans[u.plan].minutes - (u.periodMinutes || 0)) + extra - reservedMinutes,
+      );
+      return {
+        kind: minutesLeft > 0 ? 'plan' : 'none',
+        minutesLeft,
+        maxMinutes: minutesLeft > 0 ? minutesLeft : 0,
+      };
+    }
+    if (!Number.isInteger(u.quota) && !u.plan) return { kind: 'unlimited', maxMinutes: null };
+    const freeLeft = Number.isInteger(u.quota)
+      ? Math.max(0, u.quota - (u.used || 0) - reserved)
+      : 0;
+    if (freeLeft > 0) return { kind: 'free', freeLeft, maxMinutes: freeMaxMinutes || null };
+    const extraLeft = Math.max(0, extra - reservedMinutes);
+    if (extraLeft > 0) return { kind: 'extra', minutesLeft: extraLeft, maxMinutes: extraLeft };
+    return { kind: 'none', maxMinutes: 0 };
+  };
   const clean = (v, max) =>
     String(v ?? '')
       .trim()
@@ -87,26 +135,33 @@ export function createUsers({ dataDir, reserved = [] }) {
         throw new UserError(
           'Login 3–32 belgi bo‘lsin: kichik lotin harflari, raqamlar, nuqta, tire yoki pastki chiziq',
         );
-      if (taken.has(login) || find(login)) throw new UserError('Bu login band', 409);
+      if (taken.has(login) || claiming.has(login) || find(login))
+        throw new UserError('Bu login band', 409);
       checkPassword(password);
-      const salt = crypto.randomBytes(16).toString('hex');
-      const user = {
-        username: login,
-        name: String(name || '')
-          .trim()
-          .slice(0, 80),
-        salt,
-        hash: await hashPassword(password, salt),
-        createdAt: new Date().toISOString(),
-        company: clean(company, 120),
-        team: clean(team, 500),
-        quota: checkQuota(quota),
-        used: 0,
-        signup: Boolean(signup),
-      };
-      users.push(user);
-      await save();
-      return publicUser(user);
+      // Parol xeshi hisoblanayotganda bir xil login bilan ikkinchi so'rov o'tib ketmasin.
+      claiming.add(login);
+      try {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const user = {
+          username: login,
+          name: String(name || '')
+            .trim()
+            .slice(0, 80),
+          salt,
+          hash: await hashPassword(password, salt),
+          createdAt: new Date().toISOString(),
+          company: clean(company, 120),
+          team: clean(team, 500),
+          quota: checkQuota(quota),
+          used: 0,
+          signup: Boolean(signup),
+        };
+        users.push(user);
+        await save();
+        return publicUser(user);
+      } finally {
+        claiming.delete(login);
+      }
     },
 
     async setPassword(username, password) {
@@ -139,20 +194,60 @@ export function createUsers({ dataDir, reserved = [] }) {
     },
 
     /** Limit bo'yicha yana bitta suhbat qila oladimi (reserved — hali hisoblanmagan ochiq suhbatlar). */
-    canStart(username, reserved = 0) {
+    canStart(username, reserved = 0, reservedMinutes = 0) {
+      return allowanceOf(find(username), reserved, reservedMinutes).kind !== 'none';
+    },
+
+    /** Limit holati (UI va server tekshiruvi uchun). reserved — hali hisoblanmagan ochiq suhbatlar. */
+    allowance(username, reserved = 0, reservedMinutes = 0) {
+      return allowanceOf(find(username), reserved, reservedMinutes);
+    },
+
+    /** To'lov tasdiqlangach: tarif 30 kunga yoqiladi (yoki uzaytiriladi) yoki qo'shimcha soatlar qo'shiladi. */
+    async applyPurchase(username, { item, qty = 1 }) {
       const u = find(username);
-      if (!u || !Number.isInteger(u.quota)) return true;
-      return (u.used || 0) + reserved < u.quota;
+      if (!u) throw new UserError('Foydalanuvchi topilmadi', 404);
+      const now = Date.now();
+      if (item === 'hour') {
+        u.extraMinutes = (u.extraMinutes || 0) + 60 * qty;
+      } else if (plans[item]) {
+        if (planActive(u, now) && u.plan === item) {
+          // O'sha tarifni yangilash: muddat uzayadi, yangi davr limiti boshlanadi.
+          u.planUntil = new Date(Date.parse(u.planUntil) + planDays * DAY_MS).toISOString();
+        } else {
+          u.planUntil = new Date(now + planDays * DAY_MS).toISOString();
+        }
+        u.plan = item;
+        u.periodMinutes = 0;
+      } else throw new UserError('Noma’lum xarid');
+      await save();
+      return publicUser(u);
     },
 
     /** Suhbat tahlilga yuborilganda limitdan bitta ayiriladi va daqiqalari hisobga qo'shiladi. */
     async consume(username, durationMs = 0) {
       const u = find(username);
-      if (!u) return;
-      u.used = (u.used || 0) + 1;
-      u.minutesUsed =
-        (u.minutesUsed || 0) + Math.ceil(Math.max(0, Number(durationMs) || 0) / 60000);
+      if (!u) return null;
+      const minutes = Math.ceil(Math.max(0, Number(durationMs) || 0) / 60000);
+      u.minutesUsed = (u.minutesUsed || 0) + minutes;
+      let source;
+      if (planActive(u)) {
+        // Avval oylik tarif daqiqalari, yetmagani qo'shimcha soatlardan.
+        const planLeft = Math.max(0, plans[u.plan].minutes - (u.periodMinutes || 0));
+        const fromPlan = Math.min(planLeft, minutes);
+        u.periodMinutes = (u.periodMinutes || 0) + fromPlan;
+        if (minutes > fromPlan)
+          u.extraMinutes = Math.max(0, (u.extraMinutes || 0) - (minutes - fromPlan));
+        source = 'plan';
+      } else if (Number.isInteger(u.quota) && (u.used || 0) < u.quota) {
+        u.used = (u.used || 0) + 1;
+        source = 'free';
+      } else if (Number.isInteger(u.quota) || u.plan) {
+        u.extraMinutes = Math.max(0, (u.extraMinutes || 0) - minutes);
+        source = 'extra';
+      } else source = 'unlimited';
       await save();
+      return { source, minutes };
     },
 
     async remove(username) {

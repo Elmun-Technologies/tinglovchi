@@ -206,3 +206,57 @@ test('bir xil parcha bir vaqtda ikki marta kelsa, audio ikki marta yozilmaydi', 
   const file = path.join(dataDir, 'suhbatlar', meeting.id, 'audio', 'seg-001.webm');
   assert.equal(fs.statSync(file).size, audio.length);
 });
+
+test('bir vaqtda kelgan so‘rovlar: bitta login ikki marta ochilmaydi, oxirgi bepul suhbat ikki marta berilmaydi', async () => {
+  const same = await Promise.all([signup('egizak'), signup('egizak'), signup('egizak')]);
+  assert.deepEqual(same.map((r) => r.status).sort(), [200, 409, 409]);
+
+  const auth = { Cookie: session(await signup('mijoz5')) };
+  const many = await Promise.all([1, 2, 3, 4].map(() => post('/api/meetings', {}, auth)));
+  assert.deepEqual(
+    many.map((r) => r.status).sort(),
+    [200, 200, 402, 402],
+    'ikki bepul suhbatdan ortig‘i ochilmasin',
+  );
+});
+
+// Haqiqiy WAV: 1000 bayt/soniya (8 bit, mono, 1 kHz) — ffprobe davomiylikni aniq o'lchaydi.
+function wav(seconds) {
+  const data = seconds * 1000;
+  const b = Buffer.alloc(44 + data, 128);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); // PCM
+  b.writeUInt16LE(1, 22); // mono
+  b.writeUInt32LE(1000, 24); // sample rate
+  b.writeUInt32LE(1000, 28); // byte rate
+  b.writeUInt16LE(1, 32);
+  b.writeUInt16LE(8, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(data, 40);
+  return b;
+}
+
+test('yuklangan fayl davomiyligini server o‘zi o‘lchaydi (brauzer aytganiga ishonmaydi)', async () => {
+  const auth = { Cookie: session(await signup('mijoz6')) };
+  const upload = (body, q) =>
+    req(`/api/upload?name=suhbat.wav${q}`, {
+      method: 'POST',
+      headers: { ...auth, Origin: PUBLIC, 'Content-Type': 'application/octet-stream' },
+      body,
+    });
+  assert.equal(
+    (await upload(Buffer.alloc(1024, 1), '')).status,
+    400,
+    'audio emas, davomiylik noma’lum',
+  );
+  assert.equal((await upload(wav(10), `&durationMs=${61 * 60_000}`)).status, 413, 'tez rad etish');
+  // 62 daqiqalik fayl, lekin brauzer «0» yoki «1 daqiqa» deydi — server baribir rad etadi.
+  assert.equal((await upload(wav(62 * 60), '&durationMs=0')).status, 413);
+  assert.equal((await upload(wav(62 * 60), '&durationMs=60000')).status, 413);
+  const ok = await upload(wav(90), '&durationMs=1000');
+  assert.equal(ok.status, 200, ok.body);
+  assert.equal(json(ok).meeting.durationMs, 90_000, 'daqiqa hisobi o‘lchangan davomiylik bo‘yicha');
+});
