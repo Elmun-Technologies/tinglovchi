@@ -716,6 +716,8 @@ function renderMeeting(m) {
       .filter(Boolean)
       .join(' · ');
     $('btn-open').href = `/m/${m.id}/presentation.html`;
+    $('lnk-full').href = `/m/${m.id}/presentation.html?full=1`;
+    $('btn-kp').onclick = () => openKp(m);
     $('lnk-md').href = `/m/${m.id}/xulosa.md`;
     $('lnk-tr').href = `/m/${m.id}/transcript.txt`;
     show('ready');
@@ -783,6 +785,8 @@ async function refresh() {
   const me = settings.me;
   // Xodim/mijoz uchun «Sozlamalar» — faqat o'z profili (kalitlar administratorda).
   $('btn-settings').hidden = Boolean(me && !me.admin && !settings.serverMode);
+  $('btn-org').hidden = !me;
+  $('btn-org').textContent = me && !me.admin && me.company ? me.company : 'Kompaniya';
   renderQuota();
   $('btn-logout').textContent = me && !me.admin ? `Chiqish · ${me.name || me.username}` : 'Chiqish';
   if (settings.serverMode)
@@ -835,8 +839,8 @@ function renderHistory() {
     const meta = document.createElement('div');
     meta.className = 'item-meta';
     const who =
-      settings?.me?.admin && settings.serverMode && m.owner !== settings.me.username
-        ? ` · ${m.owner}`
+      settings?.serverMode && m.owner !== settings.me?.username
+        ? ` · ${m.ownerName || m.owner}`
         : '';
     meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost)}${who}`;
     const actions = document.createElement('div');
@@ -861,6 +865,7 @@ function renderHistory() {
     if (m.status === 'ready') {
       actions.append(
         link('Prezentatsiya', `/m/${m.id}/presentation.html`),
+        button('KP', () => openKp(m)),
         link('Xulosa', `/m/${m.id}/xulosa.md`),
         link('Transkript', `/m/${m.id}/transcript.txt`),
       );
@@ -873,7 +878,8 @@ function renderHistory() {
         }),
       );
     }
-    if (m.status === 'ready') {
+    const manage = m.canManage !== false;
+    if (m.status === 'ready' && manage) {
       actions.append(
         button('Qayta tahlil', async () => {
           if (
@@ -898,7 +904,7 @@ function renderHistory() {
         link(all.length > 1 ? `Audio ${i + 1}` : 'Audio', `/m/${m.id}/audio/${a.file}`),
       ),
     );
-    if (m.status !== 'processing' && !m.live) {
+    if (m.status !== 'processing' && !m.live && manage) {
       actions.append(
         button('O‘chirish', async () => {
           if (!window.confirm('Bu suhbat (audio va tahlil) butunlay o‘chirilsinmi?')) return;
@@ -1080,6 +1086,336 @@ $('profile-form').addEventListener('submit', async (e) => {
   }
 });
 $('profile-cancel').onclick = () => $('profile').close();
+
+// ---------------------------------------------------------------- Mijozga KP
+let kpMeeting = null;
+const lines = (v) =>
+  String(v || '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean);
+const pairLines = (v, a, b) =>
+  lines(v).map((l) => {
+    const [x, ...rest] = l.split(/\s+[—–-]\s+/);
+    return { [a]: x.trim(), [b]: rest.join(' — ').trim() };
+  });
+const kpError = (msg) => {
+  $('kp-err').textContent = msg || '';
+  $('kp-err').hidden = !msg;
+};
+
+function fillKp(kp) {
+  const f = $('kp-form');
+  for (const k of ['title', 'client', 'company', 'intro', 'terms', 'contact'])
+    f[k].value = kp[k] || '';
+  for (const k of ['needs', 'offer', 'nextSteps']) f[k].value = (kp[k] || []).join('\n');
+  f.timeline.value = (kp.timeline || [])
+    .map((t) => [t.phase, t.timeframe].filter(Boolean).join(' — '))
+    .join('\n');
+  f.price.value = (kp.price || [])
+    .map((p) => [p.label, p.value].filter(Boolean).join(' — '))
+    .join('\n');
+}
+
+function readKp() {
+  const f = $('kp-form');
+  return {
+    title: f.title.value,
+    client: f.client.value,
+    company: f.company.value,
+    intro: f.intro.value,
+    needs: lines(f.needs.value),
+    offer: lines(f.offer.value),
+    timeline: pairLines(f.timeline.value, 'phase', 'timeframe'),
+    price: pairLines(f.price.value, 'label', 'value'),
+    terms: f.terms.value,
+    nextSteps: lines(f.nextSteps.value),
+    contact: f.contact.value,
+  };
+}
+
+function showShare(path) {
+  $('kp-share').hidden = !path;
+  $('kp-link').value = path ? `${location.origin}${path}` : '';
+  $('kp-share-btn').textContent = path ? 'Havola tayyor' : 'Havola yaratish';
+}
+
+async function openKp(m) {
+  kpMeeting = m;
+  kpError('');
+  showShare(null);
+  const manage = m.canManage !== false;
+  for (const id of ['kp-save', 'kp-reset', 'kp-share-btn']) $(id).hidden = !manage;
+  try {
+    const { kp, shared } = await api(`/api/meetings/${m.id}/kp`);
+    fillKp(kp);
+    // Havola bor bo'lsa — uni qayta yaratish (manzilini olish) xavfsiz: token o'zgarmaydi.
+    if (shared && manage) {
+      const r = await api(`/api/meetings/${m.id}/share`, { method: 'POST' });
+      showShare(r.path);
+    }
+    $('kp').showModal();
+  } catch (e) {
+    banner(e.message, { error: true });
+  }
+}
+
+async function saveKp() {
+  await api(`/api/meetings/${kpMeeting.id}/kp`, { method: 'PUT', json: readKp() });
+}
+
+$('kp-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  kpError('');
+  $('kp-save').disabled = true;
+  try {
+    await saveKp();
+    banner('KP saqlandi.');
+  } catch (err) {
+    kpError(err.message);
+  } finally {
+    $('kp-save').disabled = false;
+  }
+});
+$('kp-close').onclick = () => $('kp').close();
+$('kp-preview').onclick = async () => {
+  // Avval saqlab olinadi — ko'rish oynasi oxirgi tahrirni ko'rsatsin.
+  const w = window.open('', '_blank');
+  try {
+    if (kpMeeting.canManage !== false) await saveKp();
+    if (w) w.location = `/m/${kpMeeting.id}/kp.html`;
+  } catch (err) {
+    w?.close();
+    kpError(err.message);
+  }
+};
+$('kp-reset').onclick = async () => {
+  if (!window.confirm('Tahrirlar o‘chib, KP suhbat tahlilidan qaytadan tayyorlansinmi?')) return;
+  try {
+    const { kp } = await api(`/api/meetings/${kpMeeting.id}/kp`, { method: 'DELETE' });
+    fillKp(kp);
+  } catch (err) {
+    kpError(err.message);
+  }
+};
+$('kp-share-btn').onclick = async () => {
+  kpError('');
+  try {
+    await saveKp();
+    const { path } = await api(`/api/meetings/${kpMeeting.id}/share`, { method: 'POST' });
+    showShare(path);
+  } catch (err) {
+    kpError(err.message);
+  }
+};
+$('kp-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('kp-link').value);
+    $('kp-copy').textContent = 'Nusxalandi';
+    setTimeout(() => ($('kp-copy').textContent = 'Nusxalash'), 1500);
+  } catch {
+    $('kp-link').select();
+  }
+};
+$('kp-unshare').onclick = async () => {
+  if (!window.confirm('Havola o‘chirilsinmi? Mijoz uni endi ocha olmaydi.')) return;
+  try {
+    await api(`/api/meetings/${kpMeeting.id}/share`, { method: 'DELETE' });
+    showShare(null);
+  } catch (err) {
+    kpError(err.message);
+  }
+};
+
+// ---------------------------------------------------------------- Kompaniya
+const orgError = (msg) => {
+  $('org-err').textContent = msg || '';
+  $('org-err').hidden = !msg;
+};
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+async function openOrg() {
+  orgError('');
+  const me = settings?.me || {};
+  const owner = me.admin || me.role !== 'member';
+  try {
+    const data = await api('/api/org');
+    $('org-title').textContent = data.org?.name || me.company || 'Kompaniya';
+    const seats = me.features?.seats;
+    $('org-seats').textContent = data.org
+      ? `${me.plan ? `Tarif: ${me.plan}. ` : 'Bepul hisob. '}O‘rinlar: ${data.org.members} / ${seats}.${owner ? '' : ' Sozlamalarni kompaniya hisobi egasi o‘zgartiradi.'}`
+      : '';
+    // Bo'limlar
+    const chosen = new Set(data.settings.sections || data.defaultSections);
+    const box = $('org-sections');
+    box.replaceChildren();
+    for (const s of data.sections) {
+      const label = el('label');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.value = s.key;
+      input.checked = chosen.has(s.key);
+      input.disabled = !owner;
+      label.append(input, document.createTextNode(s.label));
+      box.append(label);
+    }
+    $('org-contact').value = data.settings.kpContact || '';
+    $('org-contact').disabled = !owner;
+    $('org-share').checked = Boolean(data.settings.shareMeetings);
+    $('org-share').disabled = !owner;
+    $('org-share-row').hidden = !data.org;
+    $('org-save').hidden = !owner;
+    $('org-members-box').hidden = !(data.org && owner);
+    if (data.org && owner) renderMembers(data.members);
+    loadAnalytics();
+    $('org').showModal();
+  } catch (e) {
+    banner(e.message, { error: true });
+  }
+}
+
+function renderMembers(members) {
+  const list = $('org-members');
+  list.replaceChildren();
+  for (const u of members) {
+    const row = el('div', undefined, 'user-row');
+    const mins = u.minutesUsed ? ` · ${fmtHours(u.minutesUsed)}` : '';
+    row.append(
+      el(
+        'span',
+        `${u.name || u.username} (${u.username})${u.role === 'owner' ? ' · egasi' : ''}${mins}`,
+      ),
+    );
+    if (u.role === 'member') {
+      const del = el('button', 'O‘chirish', 'ghost');
+      del.type = 'button';
+      del.onclick = async () => {
+        if (!window.confirm(`${u.username} o‘chirilsinmi? Uning suhbatlari kompaniyada qoladi.`))
+          return;
+        orgError('');
+        try {
+          await api(`/api/org/members/${encodeURIComponent(u.username)}`, { method: 'DELETE' });
+          const { members: next } = await api('/api/org/members');
+          renderMembers(next);
+          refresh();
+        } catch (e) {
+          orgError(e.message);
+        }
+      };
+      row.append(del);
+    }
+    list.append(row);
+  }
+}
+
+$('member-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  orgError('');
+  try {
+    await api('/api/org/members', {
+      method: 'POST',
+      json: { username: f.username.value, name: f.name.value, password: f.password.value },
+    });
+    f.reset();
+    const { members } = await api('/api/org/members');
+    renderMembers(members);
+    refresh();
+  } catch (err) {
+    orgError(err.message);
+  }
+});
+
+$('org-save').onclick = async () => {
+  orgError('');
+  const sections = [...$('org-sections').querySelectorAll('input:checked')].map((i) => i.value);
+  try {
+    await api('/api/org', {
+      method: 'POST',
+      json: {
+        sections,
+        kpContact: $('org-contact').value,
+        ...($('org-share-row').hidden ? {} : { shareMeetings: $('org-share').checked }),
+      },
+    });
+    banner('Kompaniya sozlamalari saqlandi.');
+    refresh();
+  } catch (e) {
+    orgError(e.message);
+  }
+};
+$('org-close').onclick = () => $('org').close();
+$('btn-org').onclick = openOrg;
+
+async function loadAnalytics() {
+  const box = $('org-analytics');
+  box.replaceChildren(el('p', 'Yuklanmoqda…', 'muted'));
+  let a;
+  try {
+    ({ analytics: a } = await api('/api/org/analytics'));
+  } catch (e) {
+    box.replaceChildren(
+      el(
+        'p',
+        e.status === 402 ? 'Kompaniya analitikasi Pro va Jamoa tariflarida bor.' : e.message,
+        'muted',
+      ),
+    );
+    return;
+  }
+  const kpi = (value, label) => {
+    const d = el('div', undefined, 'kpi');
+    d.append(el('b', String(value)), el('span', label));
+    return d;
+  };
+  const kpis = el('div', undefined, 'kpis');
+  kpis.append(
+    kpi(a.totals.meetings, 'suhbat jami'),
+    kpi(fmtHours(a.totals.minutes), 'jami vaqt'),
+    kpi(a.totals.monthMeetings, 'shu oy suhbat'),
+    kpi(a.totals.clients, 'mijoz'),
+  );
+  const parts = [kpis];
+  const max = Math.max(1, ...a.byMonth.map((x) => x.minutes));
+  const bars = el('div', undefined, 'bars');
+  for (const x of a.byMonth) {
+    const row = el('div', undefined, 'bar');
+    const i = el('i');
+    i.style.width = `${Math.round((x.minutes / max) * 100)}%`;
+    const wrap = el('div');
+    wrap.append(i);
+    row.append(el('span', x.month), wrap, el('span', `${x.meetings} · ${fmtHours(x.minutes)}`));
+    bars.append(row);
+  }
+  parts.push(el('h5', 'Oylar bo‘yicha'), bars);
+  const list = (title, items, fmt) => {
+    if (!items.length) return;
+    const ul = el('ul');
+    for (const it of items) ul.append(el('li', fmt(it)));
+    parts.push(el('h5', title), ul);
+  };
+  list(
+    'Kim qancha suhbat qildi',
+    a.byMember,
+    (x) => `${x.name}: ${x.meetings} ta, ${fmtHours(x.minutes)}`,
+  );
+  list('Ko‘p uchrashilgan mijozlar', a.topClients, (x) => `${x.client}: ${x.meetings} ta`);
+  list(
+    'Muhim ochiq ishlar',
+    a.openTasks,
+    (x) =>
+      `${x.priority} · ${x.title} — ${x.owner || 'belgilanmagan'}${x.deadline ? `, ${x.deadline}` : ''} (${x.meeting})`,
+  );
+  list('Kelishilgan narsalar', a.decisions, (x) => `${x.decision} (${x.meeting})`);
+  list('Jiddiy risklar', a.risks, (x) => `${x.risk} (${x.meeting})`);
+  if (!a.totals.meetings) parts.push(el('p', 'Hali tayyor suhbat yo‘q.', 'muted'));
+  box.replaceChildren(...parts);
+}
 
 // ---------------------------------------------------------------- Sozlamalar
 function openSettings() {
