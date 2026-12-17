@@ -56,6 +56,7 @@ const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
 const { loadPlans, PLAN_DAYS } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
+const { probeDurationMs } = await import('./lib/media.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -411,15 +412,40 @@ const intParam = (url, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) =>
 };
 
 /** Limitli hisob yangi suhbat boshlay oladimi. Hali tahlilga yuborilmagan ochiq suhbatlar ham hisobga olinadi. */
-async function assertQuota(user) {
-  if (user.admin || !users) return;
+// Bitta foydalanuvchining «limitni tekshirish + suhbat yaratish» qadamlari navbat bilan:
+// bir vaqtda kelgan ikki so'rov oxirgi bepul suhbatni ikki marta ololmasin.
+const userLocks = new Map();
+function withUserLock(username, fn) {
+  const prev = userLocks.get(username) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  userLocks.set(username, tail);
+  tail.then(() => {
+    if (userLocks.get(username) === tail) userLocks.delete(username);
+  });
+  return run;
+}
+
+/** Hali hisoblanmagan ochiq suhbatlar (soni va daqiqalari) — ular uchun limit band. */
+async function openUsage(username, exceptId = null) {
   const open = (await listMeetings()).filter(
     (m) =>
-      ownerOf(m) === user.username &&
+      m.id !== exceptId &&
+      ownerOf(m) === username &&
       !m.charged &&
-      (m.status === 'recording' || m.status === 'interrupted'),
-  ).length;
-  if (users.canStart(user.username, open)) return;
+      (m.status === 'recording' || m.status === 'interrupted' || m.status === 'processing'),
+  );
+  const minutes = open.reduce(
+    (sum, m) => sum + Math.max(1, Math.ceil((m.durationMs || 0) / 60_000)),
+    0,
+  );
+  return { count: open.length, minutes };
+}
+
+async function assertQuota(user) {
+  if (user.admin || !users) return;
+  const open = await openUsage(user.username);
+  if (users.canStart(user.username, open.count, open.minutes)) return;
   const u = users.get(user.username);
   const planOn = u?.plan && u.planUntil && Date.parse(u.planUntil) > Date.now();
   const head = planOn
@@ -445,11 +471,15 @@ async function charge(meeting) {
     await users.consume(ownerOf(meeting), meeting.durationMs);
 }
 
-/** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null. */
-function maxDurationMs(username) {
-  if (!users) return null;
-  const max = users.allowance(username).maxMinutes;
-  return max ? max * 60_000 : null;
+/** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null.
+ *  Boshqa ochiq suhbatlarning daqiqalari ayiriladi — bir vaqtda ikki yozuv bir daqiqani ikki marta ishlatmasin. */
+async function maxDurationMs(username, exceptId = null) {
+  if (!users || !users.get(username)) return null;
+  const open = await openUsage(username, exceptId);
+  const allow = users.allowance(username, 0, open.minutes);
+  if (allow.kind === 'unlimited') return null;
+  if (allow.kind === 'free') return allow.maxMinutes ? allow.maxMinutes * 60_000 : null;
+  return Math.max(1, allow.maxMinutes || 0) * 60_000;
 }
 
 async function handleChunk(req, res, url, meeting, body) {
@@ -466,7 +496,7 @@ async function handleChunk(req, res, url, meeting, body) {
     .trim()
     .toLowerCase();
   const ext = AUDIO_EXT[mime] || 'webm';
-  const limit = maxDurationMs(ownerOf(meeting));
+  const limit = await maxDurationMs(ownerOf(meeting), meeting.id);
   // Brauzer limitda o'zi to'xtaydi; 2 daqiqa zaxira — kechikkan parchalar yo'qolmasin.
   if (limit && elapsedMs > limit + 120_000)
     throw new HttpError(409, 'Hisobingizdagi vaqt chegarasi tugadi');
@@ -528,20 +558,23 @@ async function handleUpload(req, res, url) {
     throw new HttpError(400, 'Bu fayl turi qo‘llab-quvvatlanmaydi (mp3, m4a, wav, webm, ogg)');
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
-  await assertQuota(req.user);
   const durationClaim = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
-  const limit = maxDurationMs(req.user.username);
+  const limit = await maxDurationMs(req.user.username);
+  // Brauzer aytgan davomiylik bo'yicha tez rad etish; haqiqiy tekshiruv fayl saqlangandan keyin (ffprobe).
   if (limit && durationClaim > limit)
     throw new HttpError(
       413,
       `Hisobingizda ${Math.round(limit / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`,
     );
-  const meeting = await createMeeting({
-    owner: req.user.username,
-    source: 'upload',
-    status: 'processing',
-    note: name.slice(0, 200),
-    stage: 'Fayl saqlanmoqda',
+  const meeting = await withUserLock(req.user.username, async () => {
+    await assertQuota(req.user);
+    return createMeeting({
+      owner: req.user.username,
+      source: 'upload',
+      status: 'processing',
+      note: name.slice(0, 200),
+      stage: 'Fayl saqlanmoqda',
+    });
   });
   const file = `seg-001.${ext}`;
   const dest = fs.createWriteStream(meetingFile(meeting.id, `audio/${file}`));
@@ -558,7 +591,22 @@ async function handleUpload(req, res, url) {
     await deleteMeeting(meeting.id);
     throw err;
   }
-  const durationMs = durationClaim;
+  // Davomiylikni serverning o'zi o'lchaydi: limit va daqiqa hisobi mijoz aytgan raqamga tayanmasin.
+  const measured = await probeDurationMs(meetingFile(meeting.id, `audio/${file}`));
+  const tooLong = limit && measured && measured > limit + 60_000; // 1 daqiqa zaxira (sarlavha xatoligi)
+  const unknown = limit && !measured && !durationClaim;
+  if (tooLong || unknown) {
+    await deleteMeeting(meeting.id);
+    throw new HttpError(
+      tooLong ? 413 : 400,
+      tooLong
+        ? `Hisobingizda ${Math.round(limit / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`
+        : 'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
+    );
+  }
+  if (!measured && limit)
+    console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi brauzerdan olindi');
+  const durationMs = measured || durationClaim;
   meeting.segments.push({
     index: 1,
     file,
@@ -758,10 +806,12 @@ async function api(req, res, url) {
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
-    await assertQuota(req.user);
-    const meeting = await createMeeting({
-      owner: req.user.username,
-      note: String(body.note || '').slice(0, 500),
+    const meeting = await withUserLock(req.user.username, async () => {
+      await assertQuota(req.user);
+      return createMeeting({
+        owner: req.user.username,
+        note: String(body.note || '').slice(0, 500),
+      });
     });
     return send(res, 200, { meeting: publicMeeting(meeting) });
   }
@@ -1001,8 +1051,11 @@ async function shutdown(signal) {
   console.log(`\n  ${signal}: to‘xtatilmoqda…`);
   const force = setTimeout(() => process.exit(0), 10_000);
   force.unref();
-  server.close();
+  // Yangi ulanish qabul qilinmaydi; davom etayotgan so'rovlar (parcha, yuklash) tugashini kutamiz,
+  // keyin navbatdagi meeting.json yozuvlarini. 10 soniyadan oshsa — majburan chiqish.
+  const closed = new Promise((resolve) => server.close(resolve));
   server.closeIdleConnections?.();
+  await closed;
   await flushWrites().catch(() => {});
   process.exit(0);
 }

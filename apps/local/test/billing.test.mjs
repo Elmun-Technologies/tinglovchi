@@ -361,3 +361,33 @@ test('administrator: qo‘lda tarif beradi, o‘zi uchun to‘lov ochmaydi', asy
     403,
   );
 });
+
+test('ochiq yozuvlar daqiqani band qiladi: bir soat ikki marta ishlatilmaydi', async () => {
+  const res = await post(
+    '/api/signup',
+    { username: 'zaxira', name: 'Z', company: 'Z MChJ', password: 'zaxira-paroli-12' },
+    { 'X-Forwarded-For': '198.51.100.78' },
+  );
+  assert.equal(res.status, 200, res.body);
+  const me = session(res);
+  const admin = session(await post('/api/login', { username: 'admin', password: PASSWORD }));
+  assert.equal(
+    (await post('/api/users/zaxira/plan', { item: 'hour' }, { Cookie: admin })).status,
+    200,
+  );
+  const start = async () => post('/api/meetings', {}, { Cookie: me });
+  const chunk = (id, t) =>
+    req(`/api/meetings/${id}/chunk?seg=1&seq=0&startMs=0&t=${t}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/webm', Origin: PUBLIC, Cookie: me },
+      body: Buffer.alloc(100),
+    });
+  const a = json(await start()).meeting;
+  assert.equal((await chunk(a.id, 59 * 60_000)).status, 200);
+  // 60 daqiqadan 59 tasi ochiq yozuvda — yangi suhbatga 1 daqiqa qoladi.
+  const b = await start();
+  assert.equal(b.status, 200, b.body);
+  assert.equal((await start()).status, 402);
+  // Ikkinchi yozuv birinchisining daqiqalarini ishlata olmaydi.
+  assert.equal((await chunk(json(b).meeting.id, 4 * 60_000)).status, 409);
+});

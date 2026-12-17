@@ -35,6 +35,7 @@ export function createUsers({
     users = [];
   }
   const taken = new Set(reserved.map((r) => r.toLowerCase()));
+  const claiming = new Set(); // ro'yxatdan o'tayotgan (xeshi hali hisoblanayotgan) loginlar
   let chain = Promise.resolve();
 
   const save = () => {
@@ -76,11 +77,16 @@ export function createUsers({
    *  plan — faol tarif (oylik daqiqalar + sotib olingan qo'shimcha soatlar);
    *  free — bepul suhbatlar qolgan; extra — tarif yo'q, lekin qo'shimcha soat bor; none — hech narsa qolmagan.
    */
-  const allowanceOf = (u, reserved = 0) => {
+  // reserved — hali hisoblanmagan ochiq suhbatlar soni; reservedMinutes — ularning daqiqalari
+  // (tarif/qo'shimcha soat daqiqalari ular uchun band, yangi suhbatga berilmaydi).
+  const allowanceOf = (u, reserved = 0, reservedMinutes = 0) => {
     if (!u) return { kind: 'unlimited', maxMinutes: null };
     const extra = u.extraMinutes || 0;
     if (planActive(u)) {
-      const minutesLeft = Math.max(0, plans[u.plan].minutes - (u.periodMinutes || 0)) + extra;
+      const minutesLeft = Math.max(
+        0,
+        Math.max(0, plans[u.plan].minutes - (u.periodMinutes || 0)) + extra - reservedMinutes,
+      );
       return {
         kind: minutesLeft > 0 ? 'plan' : 'none',
         minutesLeft,
@@ -92,7 +98,8 @@ export function createUsers({
       ? Math.max(0, u.quota - (u.used || 0) - reserved)
       : 0;
     if (freeLeft > 0) return { kind: 'free', freeLeft, maxMinutes: freeMaxMinutes || null };
-    if (extra > 0) return { kind: 'extra', minutesLeft: extra, maxMinutes: extra };
+    const extraLeft = Math.max(0, extra - reservedMinutes);
+    if (extraLeft > 0) return { kind: 'extra', minutesLeft: extraLeft, maxMinutes: extraLeft };
     return { kind: 'none', maxMinutes: 0 };
   };
   const clean = (v, max) =>
@@ -128,26 +135,33 @@ export function createUsers({
         throw new UserError(
           'Login 3–32 belgi bo‘lsin: kichik lotin harflari, raqamlar, nuqta, tire yoki pastki chiziq',
         );
-      if (taken.has(login) || find(login)) throw new UserError('Bu login band', 409);
+      if (taken.has(login) || claiming.has(login) || find(login))
+        throw new UserError('Bu login band', 409);
       checkPassword(password);
-      const salt = crypto.randomBytes(16).toString('hex');
-      const user = {
-        username: login,
-        name: String(name || '')
-          .trim()
-          .slice(0, 80),
-        salt,
-        hash: await hashPassword(password, salt),
-        createdAt: new Date().toISOString(),
-        company: clean(company, 120),
-        team: clean(team, 500),
-        quota: checkQuota(quota),
-        used: 0,
-        signup: Boolean(signup),
-      };
-      users.push(user);
-      await save();
-      return publicUser(user);
+      // Parol xeshi hisoblanayotganda bir xil login bilan ikkinchi so'rov o'tib ketmasin.
+      claiming.add(login);
+      try {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const user = {
+          username: login,
+          name: String(name || '')
+            .trim()
+            .slice(0, 80),
+          salt,
+          hash: await hashPassword(password, salt),
+          createdAt: new Date().toISOString(),
+          company: clean(company, 120),
+          team: clean(team, 500),
+          quota: checkQuota(quota),
+          used: 0,
+          signup: Boolean(signup),
+        };
+        users.push(user);
+        await save();
+        return publicUser(user);
+      } finally {
+        claiming.delete(login);
+      }
     },
 
     async setPassword(username, password) {
@@ -180,13 +194,13 @@ export function createUsers({
     },
 
     /** Limit bo'yicha yana bitta suhbat qila oladimi (reserved — hali hisoblanmagan ochiq suhbatlar). */
-    canStart(username, reserved = 0) {
-      return allowanceOf(find(username), reserved).kind !== 'none';
+    canStart(username, reserved = 0, reservedMinutes = 0) {
+      return allowanceOf(find(username), reserved, reservedMinutes).kind !== 'none';
     },
 
     /** Limit holati (UI va server tekshiruvi uchun). reserved — hali hisoblanmagan ochiq suhbatlar. */
-    allowance(username, reserved = 0) {
-      return allowanceOf(find(username), reserved);
+    allowance(username, reserved = 0, reservedMinutes = 0) {
+      return allowanceOf(find(username), reserved, reservedMinutes);
     },
 
     /** To'lov tasdiqlangach: tarif 30 kunga yoqiladi (yoki uzaytiriladi) yoki qo'shimcha soatlar qo'shiladi. */
