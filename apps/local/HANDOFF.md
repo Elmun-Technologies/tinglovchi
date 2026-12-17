@@ -52,16 +52,20 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 
 ## 4. Muhit o‘zgaruvchilari
 
-| O‘zgaruvchi                                                          | Ma’nosi                                                              |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `SUHBAT_PUBLIC_URL`                                                  | `https://domen` — server rejimini yoqadi                             |
-| `SUHBAT_PASSWORD`                                                    | Jamoa paroli, ≥10 belgi (server rejimida majburiy)                   |
-| `SUHBAT_TRUST_PROXY`                                                 | `1` — `X-Forwarded-For` ga ishonish (proksi ortida shart)            |
-| `SUHBAT_DATA_DIR`                                                    | Ma’lumotlar papkasi (konteynerda `/data`; **volume** bo‘lishi shart) |
-| `SUHBAT_HOST` / `SUHBAT_PORT`                                        | Standart `127.0.0.1` (server rejimida `0.0.0.0`) / `4780`            |
-| `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`                            | Ixtiyoriy; Sozlamalar’dagidan ustun                                  |
-| `SUHBAT_DEMO=1`                                                      | Kalitsiz sinov, namuna ma’lumot                                      |
-| `SUHBAT_CLAUDE_MODEL`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_BASE_URL` | Model/endpoint almashtirish                                          |
+| O‘zgaruvchi                                                          | Ma’nosi                                                                    |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `SUHBAT_PUBLIC_URL`                                                  | `https://domen` — server rejimini yoqadi                                   |
+| `SUHBAT_PASSWORD`                                                    | Jamoa paroli, ≥10 belgi (server rejimida majburiy)                         |
+| `SUHBAT_TRUST_PROXY`                                                 | `1` — `X-Forwarded-For` ga ishonish (proksi ortida shart)                  |
+| `SUHBAT_DATA_DIR`                                                    | Ma’lumotlar papkasi (konteynerda `/data`; **volume** bo‘lishi shart)       |
+| `SUHBAT_HOST` / `SUHBAT_PORT`                                        | Standart `127.0.0.1` (server rejimida `0.0.0.0`) / `4780`                  |
+| `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`                            | Ixtiyoriy; Sozlamalar’dagidan ustun                                        |
+| `SUHBAT_DEMO=1`                                                      | Kalitsiz sinov, namuna ma’lumot                                            |
+| `SUHBAT_CLAUDE_MODEL`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_BASE_URL` | Model/endpoint almashtirish                                                |
+| `SUHBAT_SIGNUP=1`                                                    | Mijozlar o‘zi ro‘yxatdan o‘tadi (faqat server rejimida)                    |
+| `SUHBAT_FREE_MEETINGS`                                               | Yangi mijozga bepul suhbatlar soni (standart `2`)                          |
+| `SUHBAT_FREE_MAX_MINUTES`                                            | Limitli hisobda bitta suhbat chegarasi, daqiqa (standart `60`; `0` — yo‘q) |
+| `SUHBAT_CONTACT`                                                     | Limit tugaganda ko‘rsatiladigan aloqa (masalan, `@suhbat_support`)         |
 
 ## 5. Holat (nima tasdiqlangan, nima yo‘q)
 
@@ -112,7 +116,12 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
   (iPhone Safari — har doim). `public/app.js` → `reconnectMic()` foydalanuvchi qaytishini kutadi, mikrofonni qayta
   ulab yangi qism boshlaydi va uzilish davomiyligini aytadi. Haqiqiy fon yozuvi uchun native ilova kerak
   (Android — foreground service, iOS — `UIBackgroundModes: audio`).
-- Bitta umumiy parol: foydalanuvchi akkauntlari, rollar, «kim nimani ko‘radi», audit jurnali **yo‘q**.
+- Audit jurnali yo‘q. Mijozlar hozircha bitta umumiy server va operatorning API kalitlaridan foydalanadi
+  (alohida «tashkilot» yo‘q: har bir mijoz — bitta login, o‘z suhbatlarini ko‘radi).
+- `X-Forwarded-For` ning **oxirgi** qiymati olinadi (proksi qo‘shgani). Caddy/Traefik shunday ishlaydi. Oldida
+  Cloudflare kabi yana bitta proksi bo‘lsa — hamma bitta IP bo‘lib ko‘rinadi; u holda sozlashni o‘zgartirish kerak.
+- Yuklangan faylning davomiyligini brauzer aytadi; brauzer o‘qiy olmasa (0), 60 daqiqalik bepul chegara
+  fayl uchun tekshirilmaydi.
 - Bir vaqtda bitta jarayon (bitta server nusxasi); navbat/ko‘p nusxa uchun mo‘ljallanmagan.
 - QClay shrifti pullik — o‘rniga bepul **Outfit** (`public/fonts/`, SIL OFL).
 - `apps/web` (Next.js dashboard) — alohida, eski mahsulot, **demo ma’lumot bilan**, SUHBAT Lokal’ga ulanmagan.
@@ -165,3 +174,29 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 - Har suhbatda `owner`; owner yo‘q (eski) suhbatlar administratorniki. Xodim faqat o‘z suhbatlarini ko‘radi (boshqasiga — 404, fayllar ham), administrator hammasini ko‘radi.
 - Sozlamalar, kalitlar va «Tekshirish» — faqat administrator. Xodimlarni boshqarish: Sozlamalar → «Xodimlar» (qo‘shish, yangi parol, o‘chirish) yoki `/api/users`.
 - Parol almashsa yoki xodim o‘chirilsa, uning sessiyasi darrov to‘xtaydi (cookie’da parol xeshi izi bor). O‘chirilgan xodimning suhbatlari saqlanadi, faqat administratorga ko‘rinadi.
+
+## Production tayyorgarligi (2026-12-17)
+
+- **Parchalar poygasi tuzatildi:** suhbatni o‘zgartiruvchi so‘rovlar (`chunk`, `segment-done`, `finish`, `retry`,
+  `DELETE`) `store.withMeetingLock` orqali navbat bilan bajariladi — bir xil parcha bir vaqtda ikki marta kelsa,
+  audio ikki marta yozilmaydi (`test/signup.test.mjs`).
+- **Mijozlar o‘zi ro‘yxatdan o‘tadi** (`SUHBAT_SIGNUP=1`): login sahifasida forma, `POST /api/signup`
+  (IP bo‘yicha soatiga 5 ta), darhol kiradi. Har bir mijozga `quota` (bepul suhbatlar soni), `used` va
+  `minutesUsed` (hisob-kitob uchun daqiqalar) yoziladi. Limit tugasa — `402` va `SUHBAT_CONTACT`.
+  Suhbat birinchi marta tahlilga yuborilganda hisoblanadi; qayta tahlil hisoblanmaydi; ochiq (tugatilmagan)
+  suhbatlar ham limitga kiradi. Administrator «Xodimlar» ro‘yxatida «Limit» tugmasi bilan o‘zgartiradi
+  (`POST /api/users/:login/quota`, bo‘sh — cheklovsiz).
+- **Profil:** xodim/mijoz «Sozlamalar»da faqat o‘z ismi, kompaniyasi va jamoasini o‘zgartiradi (`POST /api/me`).
+  Tahlilda «biz» tomoni shu profil bo‘yicha aniqlanadi (`pipeline.setProfileResolver`). Operatorning kalitlari,
+  kompaniyasi va papkasi mijozga ko‘rsatilmaydi.
+- **Xavfsizlik:** CSP (ilova sahifalari faqat o‘z fayllari; prezentatsiya hech qayerga so‘rov yubora olmaydi),
+  `Permissions-Policy`, login skripti alohida `public/login.js`. Rate-limit uchun `X-Forwarded-For` ning
+  oxirgi qiymati (boshini mijoz soxtalashtira oladi).
+- **Ishga tushirish/to‘xtatish:** `GET /healthz` (Host tekshirilmaydi, ma’lumot qaytarmaydi; Docker HEALTHCHECK
+  shundan foydalanadi). `SIGTERM`da yangi so‘rov qabul qilinmaydi va `meeting.json` yozuvlari tugatiladi.
+- **Brauzer:** boshqa tab/qurilmada davom etayotgan yozuv «uzilgan» deb ko‘rsatilmaydi va tugatilmaydi
+  (`live` belgisi); bir nechta tab qolgan audioni bir vaqtda yubormaydi (`navigator.locks`); boshqa
+  foydalanuvchining zaxira audiosi o‘chirilmaydi; server parchani rad etsa ogohlantirish chiqadi; so‘rovlarga
+  vaqt chegarasi; internetsiz STOP qotib qolmaydi («Keyinroq yuborish»); pauzadagi yozuv mikrofon qayta
+  ulanganda yozilmaydi; iOS uchun `audio/mp4` qabul qilinadi.
+- **CI:** `.github/workflows/local-ci.yml` — har PR’da `apps/local` testlari va Prettier.

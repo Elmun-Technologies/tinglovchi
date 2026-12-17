@@ -34,11 +34,13 @@ function banner(text, { error = false, action = null } = {}) {
   }
 }
 
-async function api(path, { method = 'GET', json, body, headers } = {}) {
+// timeoutMs: osilib qolgan so'rov (masalan, tarmoq «yarim uzilgan») navbatni abadiy to'xtatib qo'ymasin.
+async function api(path, { method = 'GET', json, body, headers, timeoutMs = 30000 } = {}) {
   const res = await fetch(path, {
     method,
     headers: json ? { 'Content-Type': 'application/json', ...headers } : headers,
     body: json ? JSON.stringify(json) : body,
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   // Server rejimida sessiya tugasa — kirish sahifasiga (yozuv paytida emas: yozuvni uzib qo'ymaslik uchun).
@@ -86,6 +88,9 @@ const spool = (() => {
       r.onupgradeneeded = () => r.result.createObjectStore('chunks', { keyPath: 'key' });
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
+    }).catch((err) => {
+      dbp = null; // keyingi safar yana urinib ko'ramiz
+      throw err;
     }));
   const tx = async (mode, fn) => {
     const d = await db();
@@ -109,11 +114,31 @@ const spool = (() => {
 
 // Oldingi sessiyadan yuborilmay qolgan parchalarni tartib bilan serverga yetkazadi.
 // true — hammasi yuborildi (yoki yuboradigan narsa yo'q).
+// Bir nechta tab ochiq bo'lsa — faqat bittasi yuboradi (navigator.locks), qolganlari kutmaydi.
 let flushing = null;
 function flushLeftovers() {
+  if (!navigator.locks) return flushLeftoversNow();
+  return navigator.locks.request('suhbat-flush', { ifAvailable: true }, (lock) =>
+    lock ? flushLeftoversNow() : false,
+  );
+}
+
+// Bu parchani shu tab yuborishi kerakmi: hozir yozilayotgan suhbat (shu yoki boshqa tabda) va
+// boshqa foydalanuvchining audiosi (umumiy kompyuter) tegilmaydi.
+function mineToFlush(it) {
+  if (rec.active && it.meetingId === rec.meetingId) return false;
+  const me = settings?.me?.username;
+  if (it.owner && me && it.owner !== me) return false;
+  if (meetings.some((m) => m.id === it.meetingId && m.live)) return false;
+  return true;
+}
+
+function flushLeftoversNow() {
   return (flushing ||= (async () => {
     try {
-      const items = (await spool.all()).sort((a, b) => (a.key < b.key ? -1 : 1));
+      const items = (await spool.all())
+        .filter(mineToFlush)
+        .sort((a, b) => (a.key < b.key ? -1 : 1));
       if (!items.length) return true;
       banner('Oldingi yozuvdan yuborilmay qolgan audio serverga yuborilmoqda…');
       for (const it of items) {
@@ -125,7 +150,12 @@ function flushLeftovers() {
           else
             await api(
               `/api/meetings/${it.meetingId}/chunk?seg=${it.seg}&seq=${it.seq}&startMs=${it.startMs}&t=${it.t}`,
-              { method: 'POST', body: it.blob, headers: { 'Content-Type': it.type } },
+              {
+                method: 'POST',
+                body: it.blob,
+                headers: { 'Content-Type': it.type },
+                timeoutMs: 120000,
+              },
             );
           await spool.del(it.key);
         } catch (err) {
@@ -176,6 +206,7 @@ const rec = {
   stopping: false,
   reconnecting: false,
   mutedAt: 0, // telefon orqaga o'tib, mikrofon vaqtincha o'chgan payt
+  rejected: false, // server parchani butunlay rad etdi — yozuv saqlanmayapti
 };
 
 // Telefonlar: sahifa orqada (boshqa ilova, ekran o'chgan) turganda brauzer mikrofonni to'xtatishi mumkin.
@@ -212,7 +243,7 @@ function enqueue(task) {
     for (let attempt = 0; ; attempt++) {
       try {
         await task();
-        if (rec.uploadFailing) {
+        if (rec.uploadFailing && !rec.rejected) {
           rec.uploadFailing = false;
           banner(null);
         }
@@ -222,6 +253,13 @@ function enqueue(task) {
           !err.status || err.status >= 500 || err.status === 408 || err.status === 401;
         if (!retryable) {
           console.error('Parcha rad etildi', err);
+          // Jimgina tashlab yubormaymiz: foydalanuvchi audio saqlanmayotganini bilishi kerak.
+          rec.rejected = true;
+          rec.uploadFailing = true;
+          banner(
+            `Server audioni qabul qilmadi: ${err.message}. Shu paytgacha yozilgan qism saqlangan — STOP bosib tahlil qiling.`,
+            { error: true },
+          );
           break;
         }
         rec.uploadFailing = true;
@@ -254,6 +292,7 @@ function startSegment() {
   const seg = rec.segIndex;
   const startMs = rec.segStartMs;
   const meetingId = rec.meetingId;
+  const owner = settings?.me?.username || '';
   const recorder = new MediaRecorder(
     rec.stream,
     rec.mime ? { mimeType: rec.mime, audioBitsPerSecond: 48000 } : {},
@@ -268,6 +307,7 @@ function startSegment() {
       key,
       kind: 'chunk',
       meetingId,
+      owner,
       seg,
       seq: n,
       startMs,
@@ -281,13 +321,14 @@ function startSegment() {
         method: 'POST',
         body: e.data,
         headers: { 'Content-Type': type },
+        timeoutMs: 120000,
       });
       await spool.del(key);
     });
   };
   recorder.onstop = () => {
     const key = spool.key(meetingId, seg, 'done');
-    const saved = spool.put({ key, kind: 'done', meetingId, seg });
+    const saved = spool.put({ key, kind: 'done', meetingId, owner, seg });
     enqueue(async () => {
       await saved;
       await api(`/api/meetings/${meetingId}/segment-done?seg=${seg}`, { method: 'POST' });
@@ -316,6 +357,7 @@ function rotateSegment() {
 async function acquireWakeLock() {
   try {
     if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      if (rec.wakeLock && !rec.wakeLock.released) return; // allaqachon olingan
       rec.wakeLock = await navigator.wakeLock.request('screen');
     }
   } catch {
@@ -330,6 +372,8 @@ function startMeter() {
     rec.analyser = rec.audioCtx.createAnalyser();
     rec.analyser.fftSize = 1024;
     src.connect(rec.analyser);
+    // iOS Safari AudioContext'ni «to'xtatilgan» holda yaratadi — daraja ko'rsatkichi jim qolmasin.
+    if (rec.audioCtx.state === 'suspended') rec.audioCtx.resume().catch(() => {});
   } catch {
     rec.analyser = null;
   }
@@ -338,6 +382,21 @@ function startMeter() {
 function tick() {
   if (!rec.active) return;
   $('timer').textContent = fmtClock(elapsedMs());
+  const maxMs = (settings?.me?.maxMinutes || 0) * 60000;
+  if (maxMs && !rec.stopping) {
+    const left = maxMs - elapsedMs();
+    if (left <= 0) {
+      stopRecording({ auto: true });
+      return;
+    }
+    if (left < 120000 && !rec.limitWarned) {
+      rec.limitWarned = true;
+      banner(
+        `Bepul suhbat ${settings.me.maxMinutes} daqiqa bilan cheklangan — 2 daqiqadan so‘ng yozuv o‘zi to‘xtab, tahlil boshlanadi.`,
+        { error: true },
+      );
+    }
+  }
   if (rec.analyser && !rec.paused) {
     const buf = new Float32Array(rec.analyser.fftSize);
     rec.analyser.getFloatTimeDomainData(buf);
@@ -401,11 +460,13 @@ async function reconnectMic() {
   rec.reconnecting = true;
   const old = rec.recorder;
   const lostAt = performance.now();
+  const meetingId = rec.meetingId; // STOP bosilib yangi yozuv boshlansa — eski sikl to'xtaydi
+  const alive = () => rec.active && !rec.stopping && rec.meetingId === meetingId;
   banner('Mikrofon uzildi — qayta ulanilmoqda…', { error: true });
   let wake = null;
-  for (let attempt = 0; rec.active && !rec.stopping; attempt++) {
+  for (let attempt = 0; alive(); attempt++) {
     await whenVisible();
-    if (!rec.active || rec.stopping) break;
+    if (!alive()) break;
     try {
       const stream = await getStream();
       rec.stream?.getTracks().forEach((t) => t.stop());
@@ -421,10 +482,12 @@ async function reconnectMic() {
         $('btn-pause').hidden = false;
       }
       startSegment();
+      // Foydalanuvchi pauza qilgan bo'lsa — yangi mikrofon bilan ham yozmaymiz.
+      if (rec.paused && rec.recorder.state === 'recording') rec.recorder.pause();
       if (old.state !== 'inactive') old.stop();
       else
         enqueue(() =>
-          api(`/api/meetings/${rec.meetingId}/segment-done?seg=${rec.segIndex - 1}`, {
+          api(`/api/meetings/${meetingId}/segment-done?seg=${rec.segIndex - 1}`, {
             method: 'POST',
           }),
         );
@@ -498,6 +561,8 @@ async function startRecording() {
       micLost: false,
       reconnecting: false,
       mutedAt: 0,
+      rejected: false,
+      limitWarned: false,
     });
     $('btn-pause').hidden = false;
     if (IS_MOBILE)
@@ -515,8 +580,19 @@ async function startRecording() {
     banner(null);
     show('rec');
   } catch (err) {
+    // Yarim boshlangan yozuvni to'liq bekor qilamiz — aks holda ilova «yozilmoqda» holatida qotib qoladi.
+    const startedId = rec.active ? rec.meetingId : null;
+    rec.active = false;
+    clearTimeout(rec.rotateTimer);
+    clearInterval(rec.tickTimer);
+    if (rec.recorder?.state && rec.recorder.state !== 'inactive') rec.recorder.stop();
     rec.stream?.getTracks().forEach((t) => t.stop());
+    rec.audioCtx?.close().catch(() => {});
+    rec.wakeLock?.release().catch(() => {});
+    if (startedId) api(`/api/meetings/${startedId}`, { method: 'DELETE' }).catch(() => {});
+    show('idle');
     banner(err.message || String(err), { error: true });
+    refresh();
   } finally {
     btn.disabled = false;
   }
@@ -544,9 +620,9 @@ function togglePause() {
   setPausedUi(rec.paused);
 }
 
-async function stopRecording() {
+async function stopRecording({ auto = false } = {}) {
   if (!rec.active || rec.stopping) return;
-  if (!window.confirm('Suhbatni tugatib, tahlilni boshlaymizmi?')) return;
+  if (!auto && !window.confirm('Suhbatni tugatib, tahlilni boshlaymizmi?')) return;
   rec.stopping = true;
   const durationMs = Math.round(elapsedMs());
   rec.accumulatedMs = durationMs;
@@ -562,20 +638,49 @@ async function stopRecording() {
       recorder.addEventListener('stop', resolve, { once: true }),
     );
     recorder.stop();
-    await Promise.race([stopped, new Promise((r) => setTimeout(r, 4000))]);
+    // Sekin telefonlarda oxirgi parcha bir necha soniya kechikadi — uni yo'qotmaslik uchun kutamiz.
+    await Promise.race([stopped, new Promise((r) => setTimeout(r, 15000))]);
   }
   rec.stream.getTracks().forEach((t) => t.stop());
   rec.audioCtx?.close().catch(() => {});
   rec.wakeLock?.release().catch(() => {});
-  while (rec.pending > 0) await rec.queue; // hamma parchalar diskka yozilishini kutamiz
+  rec.wakeLock = null;
+  const meetingId = rec.meetingId;
+  let leftForLater = false;
+  const drained = (async () => {
+    while (rec.pending > 0) await rec.queue; // hamma parchalar serverga yetishini kutamiz
+  })();
+  // Internet yo'q bo'lsa — kutib qotib qolmaymiz: audio brauzerda saqlangan, keyin yuboriladi.
+  const slow = setTimeout(() => {
+    banner(
+      'Audio hali serverga yetib bormadi (internet sust yoki yo‘q). Internet qaytishi bilan o‘zi yuboriladi va tahlil boshlanadi.',
+      {
+        error: true,
+        action: {
+          label: 'Keyinroq yuborish',
+          onClick: () => {
+            leftForLater = true;
+            rec.active = false;
+            banner(
+              'Audio shu brauzerda saqlandi. Internet bor paytda saytni qayta oching — u o‘zi yuboriladi, so‘ng «Saqlangan qismni tahlil qilish»ni bosing.',
+              { error: true, action: { label: 'Tushunarli', onClick: () => banner(null) } },
+            );
+            goHome();
+          },
+        },
+      },
+    );
+  }, 30000);
+  await drained;
+  clearTimeout(slow);
   rec.active = false;
-  banner(null);
+  if (!leftForLater) banner(rec.rejected ? $('banner').textContent : null, { error: true });
   try {
-    await api(`/api/meetings/${rec.meetingId}/finish`, { method: 'POST', json: { durationMs } });
+    await api(`/api/meetings/${meetingId}/finish`, { method: 'POST', json: { durationMs } });
   } catch (err) {
     banner(err.message, { error: true });
   }
-  watch(rec.meetingId);
+  if (!leftForLater || currentId === null) watch(meetingId);
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -614,8 +719,18 @@ function renderMeeting(m) {
     $('lnk-md').href = `/m/${m.id}/xulosa.md`;
     $('lnk-tr').href = `/m/${m.id}/transcript.txt`;
     show('ready');
+  } else if (m.status === 'recording' && m.live) {
+    // Yozuv boshqa oyna yoki qurilmada davom etmoqda — «tugatish» taklif qilinmaydi.
+    $('fail-title').textContent = 'Bu suhbat hozir yozilmoqda';
+    $('fail-text').textContent =
+      `Yozuv boshqa oyna yoki qurilmada davom etmoqda (${fmtDuration(m.durationMs)}). U yerda STOP bosilgach, tahlil shu yerda ham ko‘rinadi.`;
+    $('btn-retry').hidden = true;
+    show('fail');
   } else if (m.status === 'failed' || m.status === 'interrupted' || m.status === 'recording') {
     const interrupted = m.status !== 'failed';
+    // Boshqa xodimning uzilgan yozuvini administrator yakunlamaydi — bu egasining qarori.
+    const mine = !settings?.serverMode || m.owner === settings?.me?.username;
+    $('btn-retry').hidden = interrupted && !mine;
     $('fail-title').textContent = interrupted ? 'Yozuv uzilib qolgan' : 'Tahlil tugallanmadi';
     $('fail-text').textContent = interrupted
       ? `Saqlangan qism: ${fmtDuration(m.durationMs)}. Shu qismni tahlil qilish mumkin.`
@@ -666,7 +781,9 @@ async function refresh() {
   }
   $('btn-logout').hidden = !settings.serverMode;
   const me = settings.me;
-  $('btn-settings').hidden = Boolean(me && !me.admin);
+  // Xodim/mijoz uchun «Sozlamalar» — faqat o'z profili (kalitlar administratorda).
+  $('btn-settings').hidden = Boolean(me && !me.admin && !settings.serverMode);
+  renderQuota();
   $('btn-logout').textContent = me && !me.admin ? `Chiqish · ${me.name || me.username}` : 'Chiqish';
   if (settings.serverMode)
     $('rec-note').textContent =
@@ -674,7 +791,10 @@ async function refresh() {
   $('history-count').textContent = meetings.length ? `(${meetings.length})` : '';
   renderHistory();
   if (!rec.active && !rec.uploadFailing) {
-    if (settings.demo) banner('Sinov rejimi: haqiqiy tahlil o‘rniga namuna ma’lumot ko‘rsatiladi.');
+    if (me && !me.admin && settings.serverMode) {
+      // Kalitlar administratorniki — xodimga ular haqida banner ko'rsatilmaydi.
+    } else if (settings.demo)
+      banner('Sinov rejimi: haqiqiy tahlil o‘rniga namuna ma’lumot ko‘rsatiladi.');
     else if (!settings.hasAnthropic || !settings.hasStt) {
       banner('Tahlil ishlashi uchun API kalitlarini bir marta kiriting.', {
         action: { label: 'Kiritish', onClick: openSettings },
@@ -710,7 +830,7 @@ function renderHistory() {
     title.textContent = m.title || (m.source === 'upload' ? m.note || 'Yuklangan fayl' : 'Suhbat');
     const tag = document.createElement('span');
     tag.className = `tag ${m.status}`;
-    tag.textContent = STATUS_LABEL[m.status] || m.status;
+    tag.textContent = m.live ? 'Yozilmoqda' : STATUS_LABEL[m.status] || m.status;
     title.append(tag);
     const meta = document.createElement('div');
     meta.className = 'item-meta';
@@ -778,7 +898,7 @@ function renderHistory() {
         link(all.length > 1 ? `Audio ${i + 1}` : 'Audio', `/m/${m.id}/audio/${a.file}`),
       ),
     );
-    if (m.status !== 'processing') {
+    if (m.status !== 'processing' && !m.live) {
       actions.append(
         button('O‘chirish', async () => {
           if (!window.confirm('Bu suhbat (audio va tahlil) butunlay o‘chirilsinmi?')) return;
@@ -795,8 +915,58 @@ function renderHistory() {
   }
 }
 
+// Limitli (bepul) hisob: nechta suhbat qolgani bosh sahifada ko'rinib tursin.
+function renderQuota() {
+  const me = settings?.me;
+  const note = $('quota-note');
+  if (!me || !Number.isInteger(me.quota)) {
+    note.hidden = true;
+    return;
+  }
+  const left = Math.max(0, me.quota - (me.used || 0));
+  const minutes = me.maxMinutes ? ` Har bir suhbat — ${me.maxMinutes} daqiqagacha.` : '';
+  note.textContent = left
+    ? `Bepul suhbatlar: ${left} / ${me.quota} qoldi.${minutes}`
+    : `Bepul suhbatlar tugadi.${settings.contact ? ` Davom ettirish uchun: ${settings.contact}` : ''}`;
+  note.hidden = false;
+}
+
+// ---------------------------------------------------------------- Profil (xodim/mijoz)
+function openProfile() {
+  const f = $('profile-form');
+  const me = settings?.me || {};
+  f.name.value = me.name || '';
+  f.company.value = me.company || '';
+  f.team.value = me.team || '';
+  $('profile-err').hidden = true;
+  $('profile').showModal();
+}
+
+$('profile-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const save = $('profile-save');
+  save.disabled = true;
+  $('profile-err').hidden = true;
+  try {
+    await api('/api/me', {
+      method: 'POST',
+      json: { name: f.name.value, company: f.company.value, team: f.team.value },
+    });
+    $('profile').close();
+    refresh();
+  } catch (err) {
+    $('profile-err').textContent = err.message;
+    $('profile-err').hidden = false;
+  } finally {
+    save.disabled = false;
+  }
+});
+$('profile-cancel').onclick = () => $('profile').close();
+
 // ---------------------------------------------------------------- Sozlamalar
 function openSettings() {
+  if (settings?.serverMode && settings?.me && !settings.me.admin) return openProfile();
   const f = $('settings-form');
   f.elevenlabsApiKey.value = '';
   f.voicelabApiKey.value = '';
@@ -848,7 +1018,31 @@ async function loadUsers() {
       const row = document.createElement('div');
       row.className = 'user-row';
       const label = document.createElement('span');
-      label.textContent = u.name ? `${u.name} (${u.username})` : u.username;
+      const who = u.name ? `${u.name} (${u.username})` : u.username;
+      const org = u.company ? ` · ${u.company}` : '';
+      const usage = Number.isInteger(u.quota) ? ` · ${u.used || 0}/${u.quota} suhbat` : '';
+      label.textContent = `${who}${org}${usage}`;
+      const limit = document.createElement('button');
+      limit.type = 'button';
+      limit.className = 'ghost';
+      limit.textContent = 'Limit';
+      limit.onclick = async () => {
+        const answer = window.prompt(
+          `${u.username} nechta suhbat yozishi mumkin? (Hozir ishlatgan: ${u.used || 0}.) Cheklovsiz qilish uchun bo‘sh qoldiring.`,
+          Number.isInteger(u.quota) ? String(u.quota) : '',
+        );
+        if (answer === null) return;
+        usersError('');
+        try {
+          await api(`/api/users/${encodeURIComponent(u.username)}/quota`, {
+            method: 'POST',
+            json: { quota: answer.trim() === '' ? null : Number(answer) },
+          });
+          loadUsers();
+        } catch (e) {
+          usersError(e.message);
+        }
+      };
       const reset = document.createElement('button');
       reset.type = 'button';
       reset.className = 'ghost';
@@ -886,7 +1080,7 @@ async function loadUsers() {
           usersError(e.message);
         }
       };
-      row.append(label, reset, remove);
+      row.append(label, limit, reset, remove);
       list.append(row);
     }
   } catch (e) {
@@ -1037,10 +1231,14 @@ $('btn-retry').onclick = async () => {
 };
 
 // Sahifa ochilganda: avval oldingi yozuvdan qolgan audio yuboriladi, keyin holat ko'rsatiladi.
-await flushLeftovers();
+// Avval holat (kim kirgan, qaysi yozuv hozir jonli), keyin qolgan audio, keyin yangilangan holat.
 await refresh();
-const inFlight = meetings.find((m) => m.status === 'processing');
-const cutOff = meetings.find((m) => m.status === 'recording' || m.status === 'interrupted');
+if (await flushLeftovers()) await refresh();
+const own = (m) => !settings?.serverMode || m.owner === settings?.me?.username;
+const inFlight = meetings.find((m) => m.status === 'processing' && own(m));
+const cutOff = meetings.find(
+  (m) => (m.status === 'recording' || m.status === 'interrupted') && !m.live && own(m),
+);
 if (inFlight) watch(inFlight.id);
 else if (cutOff) renderMeeting(cutOff);
 else show('idle');

@@ -1,0 +1,36 @@
+name: SUHBAT (apps/local) CI
+
+on:
+  pull_request:
+    paths:
+      - 'apps/local/**'
+      - '.github/workflows/local-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/local/**'
+      - '.github/workflows/local-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/local/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Formatlash (Prettier, ildizdagi sozlama bilan)
+        working-directory: .
+        run: npx --yes prettier@3.9.9 --check apps/local .github/workflows/local-ci.yml
+      - name: Docker obrazi quriladi
+        run: docker build -t suhbat-ci .

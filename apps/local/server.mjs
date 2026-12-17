@@ -35,6 +35,8 @@ const {
   listMeetings,
   meetingFile,
   isValidMeetingId,
+  withMeetingLock,
+  flushWrites,
 } = await import('./lib/store.mjs');
 const {
   processMeeting,
@@ -44,6 +46,7 @@ const {
   DEMO,
   refreshPresentation,
   backfillCost,
+  setProfileResolver,
 } = await import('./lib/pipeline.mjs');
 const { renderPresentation } = await import('./lib/presentation.mjs');
 const { checkStt, sttConfig, providerLabel } = await import('./lib/stt.mjs');
@@ -63,6 +66,17 @@ let publicHost = null;
 let auth = null;
 let users = null;
 const ADMIN_USER = (process.env.SUHBAT_ADMIN_USER || 'admin').trim().toLowerCase();
+const envInt = (name, fallback) => {
+  const v = Number(process.env[name]);
+  return Number.isInteger(v) && v >= 0 ? v : fallback;
+};
+// Mijozlar o'zi ro'yxatdan o'tishi (faqat server rejimida) va bepul suhbatlar limiti.
+const SIGNUP = SERVER_MODE && process.env.SUHBAT_SIGNUP === '1';
+const FREE_MEETINGS = envInt('SUHBAT_FREE_MEETINGS', 2);
+// Limitli (bepul) hisobda bitta suhbatning eng uzun davomiyligi, daqiqada (standart 60). 0 — cheklovsiz.
+const FREE_MAX_MINUTES = envInt('SUHBAT_FREE_MAX_MINUTES', 60);
+// Limit tugaganda mijozga ko'rsatiladigan aloqa (masalan, Telegram yoki telefon).
+const CONTACT = (process.env.SUHBAT_CONTACT || '').trim().slice(0, 200);
 // Lokal rejimda (shu kompyuterda) bitta foydalanuvchi bor va u hamma narsaga ega.
 const LOCAL_USER = { username: ADMIN_USER, name: '', admin: true };
 function fatal(msg) {
@@ -89,6 +103,7 @@ if (SERVER_MODE) {
     secure: publicOrigin.startsWith('https://'),
     trustProxy: process.env.SUHBAT_TRUST_PROXY === '1',
   });
+  setProfileResolver((username) => users.get(username));
 } else if (!LOOPBACK.has(HOST)) {
   fatal(
     'Tashqi tarmoqqa ochish uchun SUHBAT_PUBLIC_URL va SUHBAT_PASSWORD ni bering (server rejimi).',
@@ -121,6 +136,10 @@ const AUDIO_EXT = {
   'audio/mpeg': 'mp3',
   'audio/wav': 'wav',
   'audio/x-wav': 'wav',
+  // Safari/iOS MediaRecorder MP4 (AAC) beradi — .webm deb saqlansa, transkripsiya xizmati uni o'qiy olmaydi.
+  'video/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
 };
 const UPLOAD_EXT = new Set(['webm', 'ogg', 'm4a', 'mp4', 'mp3', 'wav', 'aac', 'flac', 'opus']);
 
@@ -130,6 +149,31 @@ class HttpError extends Error {
     this.status = status;
   }
 }
+
+// Brauzer uchun xavfsizlik qoidalari. Ilova sahifalari faqat o'z fayllarini yuklaydi; prezentatsiya — mustaqil
+// fayl (ichki CSS/JS va shrift), lekin hech qayerga so'rov yubora olmaydi (tahlil matni ichida biror narsa
+// «kod» bo'lib qolsa ham, ma'lumot tashqariga chiqmaydi).
+const APP_CSP = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+const DOC_CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "script-src 'unsafe-inline'",
+  'img-src data:',
+  'font-src data:',
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+const cspFor = (file) => (/presentation\.html$/.test(file) ? DOC_CSP : APP_CSP);
 
 function send(res, status, body, headers = {}) {
   const isJson = typeof body === 'object' && !Buffer.isBuffer(body);
@@ -181,7 +225,7 @@ function assertAllowed(req) {
 }
 
 // Server rejimida kirishsiz ochiladigan fayllar (kirish sahifasi va uning bezaklari).
-const PUBLIC_ASSETS = /^\/(style\.css|login\.html|fonts\/[a-z0-9-]+\.woff2)$/;
+const PUBLIC_ASSETS = /^\/(style\.css|login\.html|login\.js|fonts\/[a-z0-9-]+\.woff2)$/;
 
 /** true qaytarsa — so'rov shu yerning o'zida javob oldi (kirish sahifasi, 401 va h.k.). */
 async function handleAuth(req, res, url) {
@@ -200,6 +244,14 @@ async function handleAuth(req, res, url) {
     send(res, 200, { ok: true }, { 'Set-Cookie': auth.logoutCookie() });
     return true;
   }
+  if (url.pathname === '/api/signup-info' && req.method === 'GET') {
+    send(res, 200, { signup: SIGNUP, freeMeetings: FREE_MEETINGS });
+    return true;
+  }
+  if (url.pathname === '/api/signup' && req.method === 'POST') {
+    await handleSignup(req, res);
+    return true;
+  }
   req.user = auth.identify(req);
   if (req.user) return false;
   if (url.pathname.startsWith('/api/')) {
@@ -216,6 +268,30 @@ async function handleAuth(req, res, url) {
   return true;
 }
 
+/** Mijoz o'zi ro'yxatdan o'tadi va bepul limit bilan darhol ishlay boshlaydi. */
+async function handleSignup(req, res) {
+  if (!SIGNUP) throw new HttpError(404, 'Ro‘yxatdan o‘tish yoqilmagan');
+  if (!auth.allowSignup(req))
+    throw new HttpError(429, 'Juda ko‘p urinish. Bir soatdan so‘ng qayta urining.');
+  const body = await readJson(req);
+  const company = String(body.company || '').trim();
+  if (!company) throw new HttpError(400, 'Kompaniya nomini kiriting');
+  try {
+    const user = await users.add({
+      username: body.username,
+      name: body.name,
+      password: body.password,
+      company,
+      quota: FREE_MEETINGS,
+      signup: true,
+    });
+    send(res, 200, { ok: true }, { 'Set-Cookie': auth.issue({ ...user, admin: false }) });
+  } catch (err) {
+    if (err instanceof UserError) throw new HttpError(err.status, err.message);
+    throw err;
+  }
+}
+
 const ownerOf = (m) => m.owner || ADMIN_USER; // eski suhbatlar administratorniki
 const canAccess = (user, m) => user.admin || ownerOf(m) === user.username;
 
@@ -230,6 +306,8 @@ function publicMeeting(m) {
     client: m.client || '',
     note: m.note || '',
     durationMs: m.durationMs || 0,
+    // Yozuv hozir haqiqatan davom etyaptimi (boshqa tab yoki qurilmada) — «uzilgan» deb ko'rsatmaslik uchun.
+    live: m.status === 'recording' && Date.now() - (m.lastChunkAt || 0) < 90_000,
     stage: m.stage,
     error: m.error,
     counts: m.counts || null,
@@ -242,10 +320,31 @@ function publicMeeting(m) {
   };
 }
 
+/** Foydalanuvchi profili va limiti (lokal rejimda yoki administrator uchun — cheklovsiz). */
+function account(user) {
+  const u = !user.admin && users ? users.get(user.username) : null;
+  const limited = Boolean(u && Number.isInteger(u.quota));
+  return {
+    company: u?.company || '',
+    team: u?.team || '',
+    quota: limited ? u.quota : null,
+    used: u?.used || 0,
+    maxMinutes: limited && FREE_MAX_MINUTES ? FREE_MAX_MINUTES : null,
+  };
+}
+
 function publicSettings(user = LOCAL_USER) {
   const s = readSettings();
+  const base = {
+    me: { username: user.username, name: user.name, admin: user.admin, ...account(user) },
+    contact: CONTACT,
+    demo: DEMO,
+    serverMode: SERVER_MODE,
+  };
+  // Xodim/mijoz: operatorning kompaniyasi, kalitlari va papkasi haqida hech narsa ko'rmaydi.
+  if (!user.admin) return base;
   return {
-    me: { username: user.username, name: user.name, admin: user.admin },
+    ...base,
     hasAnthropic: Boolean(s.anthropicApiKey) || DEMO,
     hasElevenlabs: Boolean(s.elevenlabsApiKey) || DEMO,
     hasVoicelab: Boolean(s.voicelabApiKey) || DEMO,
@@ -256,8 +355,6 @@ function publicSettings(user = LOCAL_USER) {
     teamMembers: s.teamMembers,
     language: s.language,
     dataDir: DATA_DIR,
-    demo: DEMO,
-    serverMode: SERVER_MODE,
   };
 }
 
@@ -268,7 +365,42 @@ const intParam = (url, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) =>
   return v;
 };
 
-async function handleChunk(req, res, url, meeting) {
+/** Limitli hisob yangi suhbat boshlay oladimi. Hali tahlilga yuborilmagan ochiq suhbatlar ham hisobga olinadi. */
+async function assertQuota(user) {
+  if (user.admin || !users) return;
+  const open = (await listMeetings()).filter(
+    (m) =>
+      ownerOf(m) === user.username &&
+      !m.charged &&
+      (m.status === 'recording' || m.status === 'interrupted'),
+  ).length;
+  if (users.canStart(user.username, open)) return;
+  const u = users.get(user.username);
+  throw new HttpError(
+    402,
+    `Bepul suhbatlar soni tugadi (${u?.quota ?? 0} ta).` +
+      (CONTACT
+        ? ` Davom ettirish uchun biz bilan bog‘laning: ${CONTACT}`
+        : ' Davom ettirish uchun administrator bilan bog‘laning.'),
+  );
+}
+
+/** Suhbat birinchi marta tahlilga yuborilganda limitdan bitta ayiriladi (qayta tahlil hisoblanmaydi). */
+async function charge(meeting) {
+  if (meeting.charged) return;
+  meeting.charged = true;
+  if (users && ownerOf(meeting) !== ADMIN_USER)
+    await users.consume(ownerOf(meeting), meeting.durationMs);
+}
+
+/** Limitli hisobda bitta suhbatning eng uzun davomiyligi (ms) yoki null. */
+function maxDurationMs(username) {
+  if (!users || !FREE_MAX_MINUTES) return null;
+  const u = users.get(username);
+  return u && Number.isInteger(u.quota) ? FREE_MAX_MINUTES * 60_000 : null;
+}
+
+async function handleChunk(req, res, url, meeting, body) {
   // Server yozuv paytida qayta ishga tushgan bo'lsa (masalan, deploy) — brauzer yozishda davom etadi,
   // shuning uchun «uzilgan» suhbatga kelgan parcha yozuvni tiklaydi.
   if (meeting.status === 'interrupted') meeting.status = 'recording';
@@ -282,7 +414,10 @@ async function handleChunk(req, res, url, meeting) {
     .trim()
     .toLowerCase();
   const ext = AUDIO_EXT[mime] || 'webm';
-  const body = await readBody(req, MAX_CHUNK_BYTES);
+  const limit = maxDurationMs(ownerOf(meeting));
+  // Brauzer limitda o'zi to'xtaydi; 2 daqiqa zaxira — kechikkan parchalar yo'qolmasin.
+  if (limit && elapsedMs > limit + 120_000)
+    throw new HttpError(409, 'Bepul suhbat uchun vaqt chegarasi tugadi');
 
   let seg = meeting.segments.find((s) => s.index === index);
   if (!seg) {
@@ -314,6 +449,7 @@ async function handleChunk(req, res, url, meeting) {
   seg.bytes += body.length;
   seg.durationMs = Math.max(seg.durationMs, elapsedMs - seg.startMs);
   meeting.durationMs = Math.max(meeting.durationMs || 0, elapsedMs);
+  meeting.lastChunkAt = Date.now();
   await saveMeeting(meeting);
   send(res, 200, { ok: true, bytes: seg.bytes });
 }
@@ -340,6 +476,14 @@ async function handleUpload(req, res, url) {
     throw new HttpError(400, 'Bu fayl turi qo‘llab-quvvatlanmaydi (mp3, m4a, wav, webm, ogg)');
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
+  await assertQuota(req.user);
+  const durationClaim = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
+  const limit = maxDurationMs(req.user.username);
+  if (limit && durationClaim > limit)
+    throw new HttpError(
+      413,
+      `Bepul hisobda fayl ${FREE_MAX_MINUTES} daqiqadan uzun bo‘lmasin. Uzunroq suhbat uchun biz bilan bog‘laning.`,
+    );
   const meeting = await createMeeting({
     owner: req.user.username,
     source: 'upload',
@@ -362,7 +506,7 @@ async function handleUpload(req, res, url) {
     await deleteMeeting(meeting.id);
     throw err;
   }
-  const durationMs = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
+  const durationMs = durationClaim;
   meeting.segments.push({
     index: 1,
     file,
@@ -373,6 +517,7 @@ async function handleUpload(req, res, url) {
     stt: 'pending',
   });
   meeting.durationMs = durationMs;
+  await charge(meeting);
   await saveMeeting(meeting);
   processMeeting(meeting.id);
   send(res, 200, { meeting: publicMeeting(meeting) });
@@ -402,6 +547,10 @@ async function handleUsers(req, res, parts) {
       const body = await readJson(req);
       await users.setPassword(username, body.password);
       return send(res, 200, { ok: true });
+    }
+    if (parts.length === 4 && parts[3] === 'quota' && req.method === 'POST') {
+      const body = await readJson(req);
+      return send(res, 200, { user: await users.setQuota(username, body.quota) });
     }
   } catch (err) {
     if (err instanceof UserError) throw new HttpError(err.status, err.message);
@@ -442,9 +591,27 @@ async function api(req, res, url) {
     });
   }
   if (parts[1] === 'users') return handleUsers(req, res, parts);
+  if (parts[1] === 'me' && m === 'POST') {
+    // Xodim/mijoz o'z profilini (kompaniya va jamoa — tahlil uchun) o'zgartiradi.
+    if (req.user.admin || !users)
+      throw new HttpError(400, 'Administrator Sozlamalar’dan foydalanadi');
+    const body = await readJson(req);
+    try {
+      await users.updateProfile(req.user.username, {
+        name: typeof body.name === 'string' ? body.name : undefined,
+        company: typeof body.company === 'string' ? body.company : undefined,
+        team: typeof body.team === 'string' ? body.team : undefined,
+      });
+    } catch (err) {
+      if (err instanceof UserError) throw new HttpError(err.status, err.message);
+      throw err;
+    }
+    return send(res, 200, { settings: publicSettings(req.user) });
+  }
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
+    await assertQuota(req.user);
     const meeting = await createMeeting({
       owner: req.user.username,
       note: String(body.note || '').slice(0, 500),
@@ -460,6 +627,20 @@ async function api(req, res, url) {
     if (!canAccess(req.user, meeting)) throw new HttpError(404, 'Suhbat topilmadi');
     const action = parts[3];
     if (!action && m === 'GET') return send(res, 200, { meeting: publicMeeting(meeting) });
+    // O'zgartiruvchi amallar shu suhbat bo'yicha navbat bilan bajariladi (parallel so'rovlar audioni buzmasin).
+    // Parcha tanasi navbatdan oldin o'qiladi — sekin tarmoq boshqa so'rovlarni ushlab turmasin.
+    if (action === 'chunk' && m === 'POST') {
+      const body = await readBody(req, MAX_CHUNK_BYTES);
+      return withMeetingLock(meeting.id, () => handleChunk(req, res, url, meeting, body));
+    }
+    return withMeetingLock(meeting.id, () => meetingAction(req, res, url, meeting, action));
+  }
+  throw new HttpError(404, 'Topilmadi');
+}
+
+async function meetingAction(req, res, url, meeting, action) {
+  const m = req.method;
+  {
     if (!action && m === 'DELETE') {
       if (meeting.status === 'processing')
         throw new HttpError(409, 'Suhbat hozir qayta ishlanmoqda');
@@ -467,7 +648,6 @@ async function api(req, res, url) {
       await deleteMeeting(meeting.id);
       return send(res, 200, { ok: true });
     }
-    if (action === 'chunk' && m === 'POST') return handleChunk(req, res, url, meeting);
     if (action === 'segment-done' && m === 'POST') return handleSegmentDone(req, res, url, meeting);
     if (action === 'finish' && m === 'POST') {
       const body = await readJson(req);
@@ -480,6 +660,7 @@ async function api(req, res, url) {
         for (const seg of meeting.segments) seg.closed = true;
         meeting.status = 'processing';
         meeting.stage = 'Navbatda';
+        await charge(meeting);
         await saveMeeting(meeting);
         processMeeting(meeting.id);
       }
@@ -522,6 +703,7 @@ async function serveFile(res, file, { download } = {}) {
     'Content-Length': stat.size,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    ...(type.startsWith('text/html') ? { 'Content-Security-Policy': cspFor(file) } : {}),
     ...(download ? { 'Content-Disposition': `attachment; filename="${download}"` } : {}),
   });
   fs.createReadStream(file).pipe(res);
@@ -535,6 +717,9 @@ const MEETING_FILES = new Set([
 ]);
 
 async function route(req, res) {
+  // Konteyner/proksi holat tekshiruvi: hech qanday ma'lumot qaytarmaydi, Host tekshirilmaydi.
+  if (req.url === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
+    return send(res, shuttingDown ? 503 : 200, { ok: !shuttingDown });
   assertAllowed(req);
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (auth && (await handleAuth(req, res, url))) return;
@@ -548,7 +733,10 @@ async function route(req, res) {
       createdAt: new Date().toISOString(),
       durationMs: 3 * 3600_000 + 40 * 60_000,
     });
-    return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
+    return send(res, 200, html, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': DOC_CSP,
+    });
   }
   // /m/<id>/<fayl>
   const mm = url.pathname.match(/^\/m\/([^/]+)\/([^/]+)$/);
@@ -583,7 +771,9 @@ async function route(req, res) {
   return serveFile(res, file);
 }
 
+let shuttingDown = false;
 const server = http.createServer((req, res) => {
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
   if (SERVER_MODE) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -654,6 +844,22 @@ server.on('error', (err) => {
   }
   throw err;
 });
+// To'xtatish (deploy, Ctrl+C): yangi so'rov qabul qilinmaydi, diskka yozilayotgan meeting.json lar tugatiladi.
+// Tahlil jarayoni keyingi ishga tushishda recover() orqali davom etadi.
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n  ${signal}: to‘xtatilmoqda…`);
+  const force = setTimeout(() => process.exit(0), 10_000);
+  force.unref();
+  server.close();
+  server.closeIdleConnections?.();
+  await flushWrites().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
 await recover();
 server.listen(PORT, HOST, () => {
   console.log(

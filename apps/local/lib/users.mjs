@@ -41,7 +41,30 @@ export function createUsers({ dataDir, reserved = [] }) {
     return chain;
   };
   const find = (username) => users.find((u) => u.username === String(username || '').toLowerCase());
-  const publicUser = (u) => ({ username: u.username, name: u.name, createdAt: u.createdAt });
+  const publicUser = (u) => ({
+    username: u.username,
+    name: u.name,
+    createdAt: u.createdAt,
+    company: u.company || '',
+    team: u.team || '',
+    // quota: null — cheklovsiz (administrator qo'shgan xodim); son — bepul/tarif bo'yicha suhbatlar soni
+    quota: Number.isInteger(u.quota) ? u.quota : null,
+    used: u.used || 0,
+    // Hisob-kitob uchun: tahlilga yuborilgan audio, daqiqada (suhbat qanchalik uzun bo'lsa — shuncha).
+    minutesUsed: u.minutesUsed || 0,
+    signup: Boolean(u.signup),
+  });
+  const clean = (v, max) =>
+    String(v ?? '')
+      .trim()
+      .slice(0, max);
+  const checkQuota = (quota) => {
+    if (quota === null || quota === undefined || quota === '') return null;
+    const n = Number(quota);
+    if (!Number.isInteger(n) || n < 0 || n > 100000)
+      throw new UserError('Limit 0 dan katta butun son bo‘lsin (bo‘sh — cheklovsiz)');
+    return n;
+  };
 
   const checkPassword = (password) => {
     if (typeof password !== 'string' || password.length < MIN_PASSWORD)
@@ -56,7 +79,7 @@ export function createUsers({ dataDir, reserved = [] }) {
       return u ? publicUser(u) : null;
     },
 
-    async add({ username, name, password }) {
+    async add({ username, name, password, company, team, quota, signup = false }) {
       const login = String(username || '')
         .trim()
         .toLowerCase();
@@ -75,6 +98,11 @@ export function createUsers({ dataDir, reserved = [] }) {
         salt,
         hash: await hashPassword(password, salt),
         createdAt: new Date().toISOString(),
+        company: clean(company, 120),
+        team: clean(team, 500),
+        quota: checkQuota(quota),
+        used: 0,
+        signup: Boolean(signup),
       };
       users.push(user);
       await save();
@@ -87,6 +115,43 @@ export function createUsers({ dataDir, reserved = [] }) {
       checkPassword(password);
       u.salt = crypto.randomBytes(16).toString('hex');
       u.hash = await hashPassword(password, u.salt);
+      await save();
+    },
+
+    /** Xodim o'z profilini (kompaniya, jamoa, ism) yangilaydi — tahlilda «biz» tomoni shundan olinadi. */
+    async updateProfile(username, { name, company, team }) {
+      const u = find(username);
+      if (!u) throw new UserError('Xodim topilmadi', 404);
+      if (name !== undefined) u.name = clean(name, 80);
+      if (company !== undefined) u.company = clean(company, 120);
+      if (team !== undefined) u.team = clean(team, 500);
+      await save();
+      return publicUser(u);
+    },
+
+    /** Administrator: suhbatlar limitini o'zgartiradi (null — cheklovsiz). */
+    async setQuota(username, quota) {
+      const u = find(username);
+      if (!u) throw new UserError('Xodim topilmadi', 404);
+      u.quota = checkQuota(quota);
+      await save();
+      return publicUser(u);
+    },
+
+    /** Limit bo'yicha yana bitta suhbat qila oladimi (reserved — hali hisoblanmagan ochiq suhbatlar). */
+    canStart(username, reserved = 0) {
+      const u = find(username);
+      if (!u || !Number.isInteger(u.quota)) return true;
+      return (u.used || 0) + reserved < u.quota;
+    },
+
+    /** Suhbat tahlilga yuborilganda limitdan bitta ayiriladi va daqiqalari hisobga qo'shiladi. */
+    async consume(username, durationMs = 0) {
+      const u = find(username);
+      if (!u) return;
+      u.used = (u.used || 0) + 1;
+      u.minutesUsed =
+        (u.minutesUsed || 0) + Math.ceil(Math.max(0, Number(durationMs) || 0) / 60000);
       await save();
     },
 

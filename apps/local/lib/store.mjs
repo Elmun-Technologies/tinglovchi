@@ -131,6 +131,25 @@ export function saveMeeting(meeting) {
   return next;
 }
 
+// Bitta suhbatni o'zgartiradigan HTTP amallar (parcha, qism yopish, tugatish, o'chirish) ketma-ket
+// bajariladi: aks holda bir xil parcha ikki marta kelsa, ikkalasi ham faylga qo'shilib, audio buziladi.
+const locks = new Map();
+export function withMeetingLock(id, fn) {
+  const prev = locks.get(id) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  locks.set(id, tail);
+  tail.then(() => {
+    if (locks.get(id) === tail) locks.delete(id);
+  });
+  return run;
+}
+
+/** Hamma kutilayotgan meeting.json yozuvlari tugashini kutadi (server to'xtatilishidan oldin). */
+export async function flushWrites() {
+  await Promise.all([...writeChains.values()].map((p) => p.catch(() => {})));
+}
+
 export async function listMeetings() {
   const entries = await fsp.readdir(MEETINGS_DIR, { withFileTypes: true });
   const out = [];

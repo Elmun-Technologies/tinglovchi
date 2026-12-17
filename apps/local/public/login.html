@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SUHBAT — kirish</title>
     <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/login.js"></script>
   </head>
   <body>
     <header class="top"><div class="brand">SUHBAT</div></header>
@@ -12,7 +13,9 @@
       <form id="login" class="view login-form">
         <h2>Kirish</h2>
         <p class="hint">Login va parolingizni kiriting.</p>
+        <label class="sr-only" for="login-username">Login</label>
         <input
+          id="login-username"
           name="username"
           type="text"
           autocomplete="username"
@@ -20,7 +23,9 @@
           spellcheck="false"
           placeholder="Login (administrator bo‘sh qoldiradi)"
         />
+        <label class="sr-only" for="login-password">Parol</label>
         <input
+          id="login-password"
           name="password"
           type="password"
           autocomplete="current-password"
@@ -29,25 +34,61 @@
           autofocus
         />
         <button class="primary" type="submit">Kirish</button>
-        <p id="err" class="login-err" hidden></p>
+        <p class="login-err" role="alert" hidden></p>
+        <p class="hint" data-signup-link hidden>
+          Hisobingiz yo‘qmi? <a href="#signup" data-show="signup">Ro‘yxatdan o‘ting</a>
+        </p>
+      </form>
+
+      <form id="signup" class="view login-form" hidden>
+        <h2>Ro‘yxatdan o‘tish</h2>
+        <p class="hint" data-free></p>
+        <label class="sr-only" for="su-name">Ismingiz</label>
+        <input
+          id="su-name"
+          name="name"
+          type="text"
+          autocomplete="name"
+          placeholder="Ismingiz"
+          required
+          maxlength="80"
+        />
+        <label class="sr-only" for="su-company">Kompaniya</label>
+        <input
+          id="su-company"
+          name="company"
+          type="text"
+          autocomplete="organization"
+          placeholder="Kompaniya nomi"
+          required
+          maxlength="120"
+        />
+        <label class="sr-only" for="su-username">Login</label>
+        <input
+          id="su-username"
+          name="username"
+          type="text"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="Login (lotin harflari, kamida 3 ta)"
+          required
+          pattern="[a-z0-9][a-z0-9._\-]{2,31}"
+        />
+        <label class="sr-only" for="su-password">Parol</label>
+        <input
+          id="su-password"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          placeholder="Parol (kamida 8 belgi)"
+          required
+          minlength="8"
+        />
+        <button class="primary" type="submit">Hisob ochish</button>
+        <p class="login-err" role="alert" hidden></p>
+        <p class="hint"><a href="#login" data-show="login">Hisobim bor — kirish</a></p>
       </form>
     </main>
-    <script>
-      const form = document.getElementById('login');
-      const err = document.getElementById('err');
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        err.hidden = true;
-        const res = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: form.username.value, password: form.password.value }),
-        }).catch(() => null);
-        if (res && res.ok) return location.replace('/');
-        const data = res ? await res.json().catch(() => ({})) : {};
-        err.textContent = data.error || 'Server bilan aloqa yo‘q';
-        err.hidden = false;
-      });
-    </script>
   </body>
 </html>

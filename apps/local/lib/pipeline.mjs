@@ -10,6 +10,20 @@ import { demoWords, DEMO_ANALYSIS } from './demo.mjs';
 
 export const DEMO = process.env.SUHBAT_DEMO === '1';
 
+// Suhbat egasining profili (kompaniya, jamoa). Mijozlar o'z hisobi bilan ishlaganda tahlildagi «biz» tomoni
+// administrator sozlamasidan emas, mijozning o'z kompaniyasidan olinishi kerak. Server rejimida beriladi.
+let profileOf = () => null;
+export function setProfileResolver(fn) {
+  profileOf = fn;
+}
+function settingsFor(meeting) {
+  const settings = readSettings();
+  const p = meeting.owner ? profileOf(meeting.owner) : null;
+  if (p && (p.company || p.signup))
+    return { ...settings, companyName: p.company || '', teamMembers: p.team || '' };
+  return settings;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- Transkripsiya navbati (bir vaqtda ko'pi bilan 2 ta bo'lak) ----
@@ -172,7 +186,7 @@ async function run(meetingId) {
     }
 
     await setStage(meeting, 'Tahlil qilinmoqda');
-    const settings = readSettings();
+    const settings = settingsFor(meeting);
     const analysis = DEMO
       ? (await sleep(1200), structuredClone(DEMO_ANALYSIS))
       : await analyzeTranscript({
