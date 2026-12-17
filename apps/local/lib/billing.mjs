@@ -73,12 +73,14 @@ export function createBilling({ dataDir, users, pricing, config, publicUrl, onPa
     paidAt: o.paidAt || null,
   });
 
+  // Avval xarid beriladi, keyin buyurtma «to'langan» deb belgilanadi: berib bo'lmasa (masalan, hisob
+  // o'chirilgan) xato qaytadi va to'lov tizimi qayta urinadi — pul olinib, xarid berilmay qolmaydi.
   async function fulfill(order, provider) {
     if (order.status === 'paid') return;
+    await users.applyPurchase(order.username, { item: order.item, qty: order.qty });
     order.status = 'paid';
     order.provider = provider;
     order.paidAt = new Date().toISOString();
-    await users.applyPurchase(order.username, { item: order.item, qty: order.qty });
     await save();
     onPaid(order);
   }
@@ -222,8 +224,9 @@ export function createBilling({ dataDir, users, pricing, config, publicUrl, onPa
             msg('Tranzaksiya muddati o‘tgan', 'Транзакция просрочена', 'Transaction expired'),
           );
         }
-        Object.assign(tx, { state: 2, perform_time: now });
         await fulfill(order, 'payme');
+        Object.assign(tx, { state: 2, perform_time: now });
+        await save();
         return {
           jsonrpc: '2.0',
           id,
