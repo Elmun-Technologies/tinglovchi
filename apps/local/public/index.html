@@ -31,7 +31,7 @@
       </div>
     </header>
 
-    <div id="banner" class="banner" hidden></div>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
     <main id="stage">
       <!-- 1. Kutish holati: faqat Start -->
@@ -43,6 +43,7 @@
           Suhbatdoshlardan ruxsat oling, so‘ng bosing.<br />Suhbat tugagach tahlil prezentatsiya
           ko‘rinishida chiqadi.
         </p>
+        <p id="quota-note" class="hint quota-note" hidden></p>
       </section>
 
       <!-- 2. Yozib olinmoqda -->
@@ -112,7 +113,12 @@
       <div class="drawer-foot">
         <label class="ghost upload">
           Tayyor audio faylni tahlil qilish
-          <input id="file-input" type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg" hidden />
+          <input
+            id="file-input"
+            class="sr-only"
+            type="file"
+            accept="audio/*,video/mp4,.m4a,.mp3,.wav,.webm,.ogg,.aac"
+          />
         </label>
         <a class="ghost" href="/namuna" target="_blank" rel="noopener">Namuna prezentatsiya</a>
       </div>
@@ -210,6 +216,39 @@
         </form>
         <p id="users-err" class="login-err" hidden></p>
       </div>
+    </dialog>
+
+    <!-- Profil (xodim yoki mijoz): tahlilda «biz» tomoni -->
+    <dialog id="profile">
+      <form id="profile-form">
+        <h3>Profil</h3>
+        <p class="hint left">
+          Kompaniya va jamoa ma’lumoti tahlilda «biz» tomonini to‘g‘ri aniqlashga yordam beradi.
+        </p>
+        <label
+          >Ismingiz
+          <input name="name" type="text" autocomplete="name" maxlength="80" />
+        </label>
+        <label
+          >Kompaniyangiz nomi
+          <input name="company" type="text" autocomplete="organization" maxlength="120" />
+        </label>
+        <label
+          >Jamoa a’zolari <small>— ism va lavozim, vergul bilan</small>
+          <input
+            name="team"
+            type="text"
+            autocomplete="off"
+            maxlength="500"
+            placeholder="Masalan: Sardor (menejer), Dilnoza (dizayner)"
+          />
+        </label>
+        <p id="profile-err" class="login-err" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="ghost" id="profile-cancel">Yopish</button>
+          <button type="submit" class="primary small" id="profile-save">Saqlash</button>
+        </div>
+      </form>
     </dialog>
 
     <script src="app.js" type="module"></script>

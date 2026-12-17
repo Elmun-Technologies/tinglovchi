@@ -41,13 +41,39 @@ export function createAuth({ password, adminUser = 'admin', users, dataDir, secu
 
   const clientIp = (req) => {
     if (trustProxy) {
-      const fwd = String(req.headers['x-forwarded-for'] || '')
-        .split(',')[0]
-        .trim();
-      if (fwd) return fwd;
+      // Proksi (Caddy/Coolify) haqiqiy manzilni ro'yxat OXIRIGA qo'shadi. Birinchi qiymatni mijozning o'zi
+      // yozib yuborishi mumkin — unga ishonsak, har urinishda boshqa «IP» berib cheklovni aylanib o'tadi.
+      const hops = String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (hops.length) return hops[hops.length - 1];
     }
     return req.socket.remoteAddress || 'unknown';
   };
+  // Eski yozuvlarni vaqti-vaqti bilan tozalaymiz — aks holda ko'p IP dan urinish xotirani to'ldiradi.
+  const prune = (map, windowMs) => {
+    if (map.size < 1000) return;
+    const now = Date.now();
+    for (const [k, v] of map) if (now - v.since >= windowMs) map.delete(k);
+  };
+  /** Oddiy oyna bo'yicha cheklov: true — ruxsat, false — limit to'ldi. */
+  const limiter = (max, windowMs) => {
+    const map = new Map();
+    return (key) => {
+      prune(map, windowMs);
+      const now = Date.now();
+      const rec = map.get(key);
+      if (!rec || now - rec.since >= windowMs) {
+        map.set(key, { count: 1, since: now });
+        return true;
+      }
+      if (rec.count >= max) return false;
+      rec.count++;
+      return true;
+    };
+  };
+  const signupLimit = limiter(5, 60 * 60 * 1000);
 
   const ADMIN = { username: adminUser, name: '', admin: true };
   const cookieFor = (value) =>
@@ -109,17 +135,25 @@ export function createAuth({ password, adminUser = 'admin', users, dataDir, secu
         if (found) user = { username: found.username, name: found.name, admin: false };
       }
       if (!user) {
+        prune(attempts, WINDOW_MS);
         const fresh = !rec || now - rec.since >= WINDOW_MS;
         attempts.set(ip, { count: fresh ? 1 : rec.count + 1, since: fresh ? now : rec.since });
         return { ok: false, status: 401, error: 'Login yoki parol noto‘g‘ri' };
       }
       attempts.delete(ip);
-      const expires = String(now + SESSION_DAYS * 86400_000);
+      return { ok: true, cookie: this.issue(user), user };
+    },
+
+    /** Foydalanuvchi uchun imzolangan sessiya cookie'si (kirish yoki ro'yxatdan o'tishdan keyin). */
+    issue(user) {
+      const expires = String(Date.now() + SESSION_DAYS * 86400_000);
       const fp = user.admin ? 'admin' : users.fingerprint(user.username);
-      const cookie = cookieFor(
-        `${user.username}:${expires}.${sign(`${user.username}:${expires}:${fp}`)}`,
-      );
-      return { ok: true, cookie, user };
+      return cookieFor(`${user.username}:${expires}.${sign(`${user.username}:${expires}:${fp}`)}`);
+    },
+
+    /** Ro'yxatdan o'tish urinishlari: bitta IP dan soatiga 5 tagacha. */
+    allowSignup(req) {
+      return signupLimit(clientIp(req));
     },
 
     logoutCookie() {

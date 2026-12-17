@@ -20,6 +20,9 @@ VOLUME /data
 EXPOSE 4780
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD wget -qO- --header="Host: localhost:4780" http://127.0.0.1:4780/style.css >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:4780/healthz >/dev/null || exit 1
+
+# Deploy paytida server SIGTERM oladi: yangi so'rov qabul qilmaydi va ochiq yozuvlarni diskka tugatadi.
+STOPSIGNAL SIGTERM
 
 CMD ["node", "server.mjs"]
