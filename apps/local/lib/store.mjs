@@ -22,6 +22,8 @@ const DEFAULT_SETTINGS = {
   companyName: '',
   teamMembers: '',
   language: 'uzb',
+  deckSections: '', // prezentatsiya bo'limlari, vergul bilan ('' — qisqa standart)
+  kpContact: '', // KP oxiridagi aloqa satri
 };
 
 const SECRET_KEYS = new Set(['anthropicApiKey', 'elevenlabsApiKey', 'voicelabApiKey']);

@@ -11,7 +11,10 @@ import {
   isSimilar,
   dedupe,
   buildActions,
+  DEFAULT_SECTIONS,
+  cleanSections,
 } from '../lib/presentation.mjs';
+import { draftProposal, renderProposal, sanitizeProposal } from '../lib/proposal.mjs';
 import { DEMO_ANALYSIS, demoWords } from '../lib/demo.mjs';
 
 const meeting = { createdAt: '2026-11-24T10:00:00.000Z', durationMs: 4 * 3600_000 + 12 * 60_000 };
@@ -181,4 +184,36 @@ test('applySpeakerNames: ism faqat aniq bir odamga tegishli belgiga qo‘yiladi'
   );
   assert.equal(applySpeakerNames(out, [{ name: 'Aziz', speaker_labels: ['Q1/S1'] }]), out); // qayta qo‘llash zarar qilmaydi
   assert.equal(applySpeakerNames(t, []), t);
+});
+
+test('qisqa prezentatsiya: uzun tahlil ham 5–6 slaydga sig‘adi, yashirilganlar soni yoziladi', () => {
+  const big = structuredClone(DEMO_ANALYSIS);
+  big.tasks = Array.from({ length: 23 }, (_, i) => ({
+    ...DEMO_ANALYSIS.tasks[i % 6],
+    title: `Vazifa ${i + 1}`,
+  }));
+  const short = buildSlides(big, meeting, { short: true, sections: DEFAULT_SECTIONS });
+  assert.ok(short.length <= 6, `${short.length} slayd`);
+  const html = short.join('\n');
+  assert.match(html, /\+\d+ ta ish — to‘liq versiyada/);
+  assert.ok(!html.includes('Kim nima qiladi — 1/'));
+  assert.ok(buildSlides(big, meeting).length > short.length);
+  assert.deepEqual(cleanSections(['risks', 'x', 'summary']), ['summary', 'risks']);
+});
+
+test('KP qoralamasi: mijoz talablari, kelishuvlar, narx; risklar va ichki ma’lumot yo‘q', () => {
+  const kp = draftProposal(DEMO_ANALYSIS, meeting, {
+    company: 'Biz MChJ',
+    contact: '+998 90 000 00 00',
+  });
+  assert.equal(kp.company, 'Biz MChJ');
+  assert.ok(kp.needs.length > 0 && kp.needs.length <= 6);
+  assert.ok(kp.offer.length > 0);
+  const html = renderProposal(kp, meeting, { branding: false });
+  assert.ok(!html.includes('Tinglovchi orqali tayyorlandi'));
+  assert.ok(!html.includes(DEMO_ANALYSIS.risks[0].risk));
+  assert.ok(renderProposal(kp, meeting).includes('Tinglovchi orqali tayyorlandi'));
+  const evil = sanitizeProposal({ title: '<script>x</script>', needs: ['a'.repeat(999), 5, null] });
+  assert.equal(evil.needs[0].length, 300);
+  assert.ok(!renderProposal(evil, meeting).includes('<script>x'));
 });

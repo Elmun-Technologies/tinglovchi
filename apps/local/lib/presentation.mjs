@@ -327,9 +327,41 @@ export function compactAnalysis(a) {
 }
 
 // ---------- Slaydlar ----------
-export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
+
+/** Prezentatsiya bo'limlari (kompaniya sozlamalarida yoqib/o'chiriladi). */
+export const DECK_SECTIONS = [
+  { key: 'summary', label: 'Qisqacha xulosa' },
+  { key: 'numbers', label: 'Raqamlar' },
+  { key: 'team', label: 'Ishtirokchilar' },
+  { key: 'map', label: 'Suhbat xaritasi' },
+  { key: 'requirements', label: 'Talablar' },
+  { key: 'actions', label: 'Kim nima qiladi' },
+  { key: 'decisions', label: 'Qarorlar va ochiq savollar' },
+  { key: 'risks', label: 'Risklar' },
+  { key: 'roadmap', label: 'Yo‘l xaritasi' },
+  { key: 'next', label: 'Keyingi qadamlar' },
+];
+const SECTION_KEYS = new Set(DECK_SECTIONS.map((x) => x.key));
+/** Qisqa prezentatsiya (standart): 4–5 slayd — mijozlar «juda uzun» degani uchun. */
+export const DEFAULT_SECTIONS = ['summary', 'actions', 'decisions', 'next'];
+export const cleanSections = (list) =>
+  Array.isArray(list) ? DECK_SECTIONS.map((x) => x.key).filter((k) => list.includes(k)) : null;
+
+const more = (n, what) =>
+  n > 0 ? `<p class="more-note">+${n} ta ${esc(what)} — to‘liq versiyada</p>` : '';
+
+/**
+ * short — qisqa ko'rinish: har bo'lim bitta slaydga sig'adi, eng muhimlari qoladi.
+ * sections — qaysi bo'limlar chiqadi (null — hammasi).
+ */
+export function buildSlides(
+  analysis,
+  meeting,
+  { brand = 'SUHBAT', sections = null, short = false } = {},
+) {
   const a = compactAnalysis(analysis);
   const slides = [];
+  const on = (k) => !sections || !SECTION_KEYS.has(k) || sections.includes(k);
   const participants = arr(a.participants);
   const actions = buildActions(a);
   let section = 0;
@@ -349,7 +381,7 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     [100, 56],
     [999, 46],
   ])}px">${esc(title)}</h1>
-  <p>${filled(a.client) ? `<b>${esc(a.client)}</b> · ` : ''}${filled(a.meeting_type) ? esc(a.meeting_type) + '. ' : ''}Ushbu hujjat — suhbatning to‘liq tahlili: nima anglashildi, kim nimani talab qildi, kim nimani yuboradi, vazifalar va yo‘l xaritasi.</p>
+  <p>${filled(a.client) ? `<b>${esc(a.client)}</b> · ` : ''}${filled(a.meeting_type) ? esc(a.meeting_type) + '. ' : ''}${short ? 'Qisqa xulosa: asosiy fikrlar, kim nima qiladi, nimaga kelishildi va keyingi qadamlar.' : 'Ushbu hujjat — suhbatning to‘liq tahlili: nima anglashildi, kim nimani talab qildi, kim nimani yuboradi, vazifalar va yo‘l xaritasi.'}</p>
 </div>
 <div class="cover-art art art-pink">
   <div class="cover-pills"><span class="pill ghost">${esc(formatDate(meeting.createdAt))}</span><span class="pill ghost">${esc(formatDuration(meeting.durationMs))}</span></div>
@@ -359,12 +391,13 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   );
 
   // 2. Nima anglashildi
-  const takeaways = arr(a.key_takeaways).slice(0, 8);
-  const no1 = nextNo();
-  slides.push(
-    slide(
-      'about',
-      `<div class="about-top">
+  const takeaways = arr(a.key_takeaways).slice(0, short ? 6 : 8);
+  if (on('summary')) {
+    const no1 = nextNo();
+    slides.push(
+      slide(
+        'about',
+        `<div class="about-top">
   <h2>Suhbatdan nima<br>anglashildi</h2>
   ${fitBox(`<b class="label">Qisqacha</b><p class="cols2">${esc(a.executive_summary)}</p>`, 'about-text')}
   <span class="no big">${no1}.</span>
@@ -376,8 +409,9 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     ${fitBox(`<div class="cells c${takeaways.length > 6 ? 4 : 3}">${takeaways.map((t, i) => `<div class="cell"><i>${pad2(i + 1)}</i>${esc(t)}</div>`).join('')}</div>`)}
   </div>
 </div>`,
-    ),
-  );
+      ),
+    );
+  }
 
   // 3. Raqamlar
   // Faqat suhbatda raqamlar (byudjet, narx, sana...) aytilgan bo'lsa — aks holda bu slayd keraksiz.
@@ -390,7 +424,7 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     ['risklar', arr(a.risks).length],
   ];
   const numbers = arr(a.key_numbers).slice(0, 6);
-  if (numbers.length >= 2)
+  if (on('numbers') && numbers.length >= 2)
     slides.push(
       slide(
         'story',
@@ -412,7 +446,7 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
     );
 
   // 4. Ishtirokchilar
-  if (participants.length) {
+  if (on('team') && participants.length) {
     const groups = {};
     for (const p of participants) (groups[p.side] ||= []).push(p);
     const order = ['biz', 'mijoz', 'hamkor', 'nomalum'].filter((s) => groups[s]);
@@ -451,7 +485,7 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   }
 
   // 5–6. Mavzular
-  if (arr(a.topics).length) {
+  if (on('map') && arr(a.topics).length) {
     const no = nextNo();
     slides.push(
       slide(
@@ -465,9 +499,9 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   }
 
   // 7. Talablar — tomonlar bo'yicha ikkita katta karta
-  if (arr(a.requirements).length) {
+  if (on('requirements') && arr(a.requirements).length) {
     const no = nextNo();
-    const cards = [];
+    let cards = [];
     for (const s of ['mijoz', 'biz', 'hamkor', 'nomalum']) {
       const list = arr(a.requirements)
         .filter((r) => r.side === s)
@@ -478,6 +512,13 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
       });
     }
     const TONE = { mijoz: 'dark', biz: 'blue', hamkor: 'beige', nomalum: 'soft' };
+    let hidden = 0;
+    if (short) {
+      // Qisqa: har tomondan birinchi 4 ta talab, eng ko'pi ikki tomon — bitta slayd.
+      const firsts = cards.filter((c) => !c.part || c.part.startsWith(' 1/')).slice(0, 2);
+      hidden = arr(a.requirements).length - firsts.reduce((n, c) => n + c.items.length, 0);
+      cards = firsts.map((c) => ({ ...c, part: '' }));
+    }
     chunk(cards, 2).forEach((pair) => {
       slides.push(
         slide(
@@ -497,16 +538,17 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   )}
 </div>`,
             )
-            .join('')}</div>`,
+            .join('')}</div>${more(hidden, 'talab')}`,
         ),
       );
     });
   }
 
   // 8. Kim nima qiladi — vazifalar, yuborish va ko'rib chiqish bitta ro'yxatda (takrorlarsiz)
-  if (actions.length) {
+  if (on('actions') && actions.length) {
     const no = nextNo();
-    const pages = chunk(actions, 8);
+    const pages = chunk(short ? actions.slice(0, 7) : actions, short ? 7 : 8);
+    const hiddenActions = short ? Math.max(0, actions.length - 7) : 0;
     let n = 0;
     pages.forEach((items, pi) => {
       slides.push(
@@ -530,39 +572,60 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
 </div>`;
               })
               .join(''),
-          )}</div>`,
+          )}</div>${more(hiddenActions, 'ish')}`,
         ),
       );
     });
   }
 
   // 9. Qarorlar va ochiq savollar — ikkalasi sig'sa, bitta slaydda
-  const decisions = arr(a.decisions);
-  const questions = arr(a.open_questions);
-  if (decisions.length && questions.length && decisions.length <= 5 && questions.length <= 4) {
+  const ST_ORDER = { kelishildi: 0, taklif: 1, ochiq: 2 };
+  const allDecisions = arr(a.decisions);
+  const allQuestions = arr(a.open_questions);
+  const decisions = short
+    ? [...allDecisions]
+        .sort((x, y) => (ST_ORDER[x.status] ?? 3) - (ST_ORDER[y.status] ?? 3))
+        .slice(0, 5)
+    : allDecisions;
+  const questions = short ? allQuestions.slice(0, 4) : allQuestions;
+  const hiddenDq = allDecisions.length + allQuestions.length - decisions.length - questions.length;
+  if (!on('decisions')) {
+    // bo'lim o'chirilgan
+  } else if (
+    (short && (decisions.length || questions.length)) ||
+    (decisions.length && questions.length && decisions.length <= 5 && questions.length <= 4)
+  ) {
     const no = nextNo();
     slides.push(
       slide(
         'plain',
-        `${head('Nimaga kelishildi, nima ochiq qoldi', no, 'QARORLAR')}
-<div class="duo">
-  <div class="bigcard soft"><h3>Qarorlar</h3>${fitBox(
-    decisions
-      .map(
-        (d) =>
-          `<div class="req"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div><b>${esc(d.decision)}</b>${filled(d.time) ? `<span>${esc(d.time)}</span>` : ''}</div></div>`,
-      )
-      .join(''),
-  )}</div>
-  <div class="bigcard beige"><h3>Ochiq savollar</h3>${fitBox(
-    questions
-      .map(
-        (q) =>
-          `<div class="req"><span class="pill line">?</span><div><b>${esc(q.question)}</b><span>javob beradi: ${esc(filled(q.who_answers) || 'belgilanmagan')}${filled(q.time) ? ` · ${esc(q.time)}` : ''}</span></div></div>`,
-      )
-      .join(''),
-  )}</div>
-</div>`,
+        `${head(questions.length ? 'Nimaga kelishildi, nima ochiq qoldi' : 'Nimaga kelishildi', no, 'QARORLAR')}
+<div class="duo${decisions.length && questions.length ? '' : ' one'}">
+  ${
+    decisions.length
+      ? `<div class="bigcard soft"><h3>Qarorlar</h3>${fitBox(
+          decisions
+            .map(
+              (d) =>
+                `<div class="req"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div><b>${esc(d.decision)}</b>${filled(d.time) ? `<span>${esc(d.time)}</span>` : ''}</div></div>`,
+            )
+            .join(''),
+        )}</div>`
+      : ''
+  }
+  ${
+    questions.length
+      ? `<div class="bigcard beige"><h3>Ochiq savollar</h3>${fitBox(
+          questions
+            .map(
+              (q) =>
+                `<div class="req"><span class="pill line">?</span><div><b>${esc(q.question)}</b><span>javob beradi: ${esc(filled(q.who_answers) || 'belgilanmagan')}${filled(q.time) ? ` · ${esc(q.time)}` : ''}</span></div></div>`,
+            )
+            .join(''),
+        )}</div>`
+      : ''
+  }
+</div>${more(hiddenDq, 'qaror va savol')}`,
       ),
     );
   } else {
@@ -613,13 +676,13 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   }
 
   // 13. Risklar
-  if (arr(a.risks).length) {
+  if (on('risks') && arr(a.risks).length) {
     const no = nextNo();
     const order = { yuqori: 0, orta: 1, past: 2 };
-    const pages = chunk(
-      [...arr(a.risks)].sort((x, y) => (order[x.impact] ?? 1) - (order[y.impact] ?? 1)),
-      3,
+    const sorted = [...arr(a.risks)].sort(
+      (x, y) => (order[x.impact] ?? 1) - (order[y.impact] ?? 1),
     );
+    const pages = chunk(short ? sorted.slice(0, 3) : sorted, 3);
     pages.forEach((items, pi) => {
       slides.push(
         slide(
@@ -640,9 +703,9 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   }
 
   // 14. Road map
-  if (arr(a.roadmap).length) {
+  if (on('roadmap') && arr(a.roadmap).length) {
     nextNo();
-    const phases = arr(a.roadmap).slice(0, 8);
+    const phases = arr(a.roadmap).slice(0, short ? 4 : 8);
     const ARTS = ['art-lilac', 'art-mint', 'art-coral', 'art-blue', 'art-pink'];
     const per = phases.length <= 4 ? phases.length : 3;
     chunk(phases, per).forEach((items, pi) => {
@@ -680,11 +743,12 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   }
 
   // 15. Keyingi qadamlar
-  const steps = arr(a.next_steps).slice(0, 7);
-  slides.push(
-    slide(
-      'final',
-      `<div class="final-art art art-mint"><span class="brand">${esc(brand)}</span></div>
+  const steps = arr(a.next_steps).slice(0, short ? 5 : 7);
+  if (on('next'))
+    slides.push(
+      slide(
+        'final',
+        `<div class="final-art art art-mint"><span class="brand">${esc(brand)}</span></div>
 <div class="final-black"><b>ENDI<br>NIMA</b><b class="br">QILAMIZ</b><span class="round yellow">${ARROW}</span></div>
 <div class="final-blue">
   <div class="cover-pills"><span class="pill ghost">${esc(shortDate(meeting.createdAt))}</span><span class="pill ghost">keyingi qadamlar</span></div>
@@ -696,15 +760,17 @@ export function buildSlides(analysis, meeting, { brand = 'SUHBAT' } = {}) {
   )}
   <div class="final-cta"><span>rahmat.</span>${ARROW}</div>
 </div>`,
-    ),
-  );
+      ),
+    );
 
   return slides;
 }
 
+export const FONT_FACES = `@font-face{font-family:"Outfit";font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${FONT_LATIN_EXT}) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Outfit";font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${FONT_LATIN}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`;
+
 const CSS = `
-@font-face{font-family:"Outfit";font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${FONT_LATIN_EXT}) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Outfit";font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${FONT_LATIN}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+${FONT_FACES}
 :root{--canvas:#ECECEC;--card:#fff;--ink:#0A0A0A;--muted:#8A8A8A;--soft:#F3F3F3;--line:#D8D8D8;--blue:#0A5CFF;--yellow:#EDFF00;--dark:#262626;--beige:#E4E1CB;--lilac:#DAD7FF;--coral:#FF5B35}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#111;font-family:"Outfit","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
@@ -855,6 +921,7 @@ ul.dots li:before{content:"";position:absolute;left:2px;top:18px;width:8px;heigh
 .due{font-size:21px;min-width:170px;justify-content:center}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1;min-height:0}
 .duo.one{grid-template-columns:1fr}
+.more-note{margin:14px 6px 0;color:#8B8B8B;font-size:20px}
 .bigcard{border-radius:44px;padding:40px 44px 30px;display:flex;flex-direction:column;gap:22px;min-height:0}
 .bigcard h3{font-size:54px;font-weight:400;letter-spacing:-.035em}
 .bigcard.dark{background:var(--dark);color:#fff}.bigcard.blue{background:var(--blue);color:#fff}.bigcard.beige{background:var(--beige)}.bigcard.soft{background:#fff}
@@ -1012,6 +1079,9 @@ export const LAYOUT_MARK = `<meta name="suhbat-layout" content="${LAYOUT_VERSION
 
 export function renderPresentation(analysis, meeting, options = {}) {
   const slides = buildSlides(analysis, meeting, options);
+  const fullLink = options.fullHref
+    ? `<a href="${esc(options.fullHref)}" title="Barcha bo‘limlar">To‘liq versiya</a>`
+    : '';
   return `<!doctype html>
 <html lang="uz">
 <head>
@@ -1027,6 +1097,7 @@ ${slides.join('\n')}
 </main>
 <nav class="toolbar">
   <span class="counter"></span>
+  ${fullLink}
   <button id="prev" title="Oldingi (←)">←</button>
   <button id="next" title="Keyingi (→)">→</button>
   <button id="all" title="Hamma slaydlar bir sahifada">Hammasi</button>

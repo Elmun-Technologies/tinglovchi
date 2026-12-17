@@ -3,9 +3,30 @@
 // maydonlar almashtiriladi.
 
 const DEFAULT_PLANS = {
-  start: { name: 'Start', price: 99_000, minutes: 6 * 60 },
-  pro: { name: 'Pro', price: 249_000, minutes: 16 * 60 },
-  team: { name: 'Jamoa', price: 690_000, minutes: 45 * 60 },
+  start: { name: 'Start', price: 99_000, minutes: 6 * 60, seats: 1 },
+  pro: { name: 'Pro', price: 249_000, minutes: 16 * 60, seats: 3 },
+  team: { name: 'Jamoa', price: 690_000, minutes: 45 * 60, seats: 5 },
+};
+
+// Har bir tarif nimani ochadi. Server shu jadval bo'yicha tekshiradi (UI faqat ko'rsatadi).
+//  seats — kompaniya hisobida nechta foydalanuvchi bo'lishi mumkin;
+//  analytics — kompaniya bo'yicha suhbatlar tahlili (kim qancha, ochiq vazifalar, qarorlar, mijozlar);
+//  kpBranding — mijozga yuboriladigan taklifda (KP) «Tinglovchi orqali tayyorlandi» yozuvi chiqmaydi;
+//  share — natijani havola orqali ulashish; sections — prezentatsiya bo'limlarini sozlash.
+// free — ro'yxatdan o'tgan, hali tarif olmagan kompaniya.
+export const PLAN_FEATURES = {
+  free: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
+  start: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
+  pro: { seats: 3, analytics: true, kpBranding: true, share: true, sections: true },
+  team: { seats: 5, analytics: true, kpBranding: true, share: true, sections: true },
+};
+// Administrator qo'shgan cheklovsiz hisoblar (operatorning o'z xodimlari) — hamma narsa ochiq.
+export const UNLIMITED_FEATURES = {
+  seats: 50,
+  analytics: true,
+  kpBranding: true,
+  share: true,
+  sections: true,
 };
 const DEFAULT_EXTRA_HOUR = 15_000;
 export const PLAN_DAYS = 30;
@@ -32,6 +53,8 @@ export function loadPlans(env = process.env) {
       name: typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 40) : base.name,
       price: positiveInt(o.price, base.price),
       minutes: positiveInt(o.minutes, base.minutes),
+      seats: positiveInt(o.seats, base.seats),
+      features: { ...PLAN_FEATURES[id], seats: positiveInt(o.seats, base.seats) },
     };
   }
   return { plans, extraHourPrice: positiveInt(env.SUHBAT_EXTRA_HOUR_PRICE, DEFAULT_EXTRA_HOUR) };
