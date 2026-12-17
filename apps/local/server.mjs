@@ -366,13 +366,27 @@ const intParam = (url, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) =>
 };
 
 /** Limitli hisob yangi suhbat boshlay oladimi. Hali tahlilga yuborilmagan ochiq suhbatlar ham hisobga olinadi. */
+// Bitta foydalanuvchining «limitni tekshirish + suhbat yaratish» qadamlari navbat bilan:
+// bir vaqtda kelgan ikki so'rov oxirgi bepul suhbatni ikki marta ololmasin.
+const userLocks = new Map();
+function withUserLock(username, fn) {
+  const prev = userLocks.get(username) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  userLocks.set(username, tail);
+  tail.then(() => {
+    if (userLocks.get(username) === tail) userLocks.delete(username);
+  });
+  return run;
+}
+
 async function assertQuota(user) {
   if (user.admin || !users) return;
   const open = (await listMeetings()).filter(
     (m) =>
       ownerOf(m) === user.username &&
       !m.charged &&
-      (m.status === 'recording' || m.status === 'interrupted'),
+      (m.status === 'recording' || m.status === 'interrupted' || m.status === 'processing'),
   ).length;
   if (users.canStart(user.username, open)) return;
   const u = users.get(user.username);
@@ -476,20 +490,28 @@ async function handleUpload(req, res, url) {
     throw new HttpError(400, 'Bu fayl turi qo‘llab-quvvatlanmaydi (mp3, m4a, wav, webm, ogg)');
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
-  await assertQuota(req.user);
   const durationClaim = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
   const limit = maxDurationMs(req.user.username);
+  // Limitli hisobda davomiyligi noma'lum fayl qabul qilinmaydi (aks holda limit va hisob chetlab o'tiladi).
+  if (limit && !durationClaim)
+    throw new HttpError(
+      400,
+      'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
+    );
   if (limit && durationClaim > limit)
     throw new HttpError(
       413,
       `Bepul hisobda fayl ${FREE_MAX_MINUTES} daqiqadan uzun bo‘lmasin. Uzunroq suhbat uchun biz bilan bog‘laning.`,
     );
-  const meeting = await createMeeting({
-    owner: req.user.username,
-    source: 'upload',
-    status: 'processing',
-    note: name.slice(0, 200),
-    stage: 'Fayl saqlanmoqda',
+  const meeting = await withUserLock(req.user.username, async () => {
+    await assertQuota(req.user);
+    return createMeeting({
+      owner: req.user.username,
+      source: 'upload',
+      status: 'processing',
+      note: name.slice(0, 200),
+      stage: 'Fayl saqlanmoqda',
+    });
   });
   const file = `seg-001.${ext}`;
   const dest = fs.createWriteStream(meetingFile(meeting.id, `audio/${file}`));
@@ -611,10 +633,12 @@ async function api(req, res, url) {
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
-    await assertQuota(req.user);
-    const meeting = await createMeeting({
-      owner: req.user.username,
-      note: String(body.note || '').slice(0, 500),
+    const meeting = await withUserLock(req.user.username, async () => {
+      await assertQuota(req.user);
+      return createMeeting({
+        owner: req.user.username,
+        note: String(body.note || '').slice(0, 500),
+      });
     });
     return send(res, 200, { meeting: publicMeeting(meeting) });
   }
@@ -852,8 +876,11 @@ async function shutdown(signal) {
   console.log(`\n  ${signal}: to‘xtatilmoqda…`);
   const force = setTimeout(() => process.exit(0), 10_000);
   force.unref();
-  server.close();
+  // Yangi ulanish qabul qilinmaydi; davom etayotgan so'rovlar (parcha, yuklash) tugashini kutamiz,
+  // keyin navbatdagi meeting.json yozuvlarini. 10 soniyadan oshsa — majburan chiqish.
+  const closed = new Promise((resolve) => server.close(resolve));
   server.closeIdleConnections?.();
+  await closed;
   await flushWrites().catch(() => {});
   process.exit(0);
 }

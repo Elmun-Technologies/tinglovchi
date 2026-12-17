@@ -27,6 +27,7 @@ export function createUsers({ dataDir, reserved = [] }) {
     users = [];
   }
   const taken = new Set(reserved.map((r) => r.toLowerCase()));
+  const claiming = new Set(); // ro'yxatdan o'tayotgan (xeshi hali hisoblanayotgan) loginlar
   let chain = Promise.resolve();
 
   const save = () => {
@@ -87,26 +88,33 @@ export function createUsers({ dataDir, reserved = [] }) {
         throw new UserError(
           'Login 3–32 belgi bo‘lsin: kichik lotin harflari, raqamlar, nuqta, tire yoki pastki chiziq',
         );
-      if (taken.has(login) || find(login)) throw new UserError('Bu login band', 409);
+      if (taken.has(login) || claiming.has(login) || find(login))
+        throw new UserError('Bu login band', 409);
       checkPassword(password);
-      const salt = crypto.randomBytes(16).toString('hex');
-      const user = {
-        username: login,
-        name: String(name || '')
-          .trim()
-          .slice(0, 80),
-        salt,
-        hash: await hashPassword(password, salt),
-        createdAt: new Date().toISOString(),
-        company: clean(company, 120),
-        team: clean(team, 500),
-        quota: checkQuota(quota),
-        used: 0,
-        signup: Boolean(signup),
-      };
-      users.push(user);
-      await save();
-      return publicUser(user);
+      // Parol xeshi hisoblanayotganda bir xil login bilan ikkinchi so'rov o'tib ketmasin.
+      claiming.add(login);
+      try {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const user = {
+          username: login,
+          name: String(name || '')
+            .trim()
+            .slice(0, 80),
+          salt,
+          hash: await hashPassword(password, salt),
+          createdAt: new Date().toISOString(),
+          company: clean(company, 120),
+          team: clean(team, 500),
+          quota: checkQuota(quota),
+          used: 0,
+          signup: Boolean(signup),
+        };
+        users.push(user);
+        await save();
+        return publicUser(user);
+      } finally {
+        claiming.delete(login);
+      }
     },
 
     async setPassword(username, password) {
