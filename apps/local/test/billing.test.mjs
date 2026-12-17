@@ -391,3 +391,85 @@ test('ochiq yozuvlar daqiqani band qiladi: bir soat ikki marta ishlatilmaydi', a
   // Ikkinchi yozuv birinchisining daqiqalarini ishlata olmaydi.
   assert.equal((await chunk(json(b).meeting.id, 4 * 60_000)).status, 409);
 });
+
+test('bir vaqtda yuklangan fayllar bitta qoldiqni ikki marta ishlata olmaydi', async () => {
+  const res = await post(
+    '/api/signup',
+    { username: 'yuklovchi', name: 'Y', company: 'Y MChJ', password: 'yuklovchi-parol-1' },
+    { 'X-Forwarded-For': '198.51.100.79' },
+  );
+  assert.equal(res.status, 200, res.body);
+  const me = session(res);
+  const admin = session(await post('/api/login', { username: 'admin', password: PASSWORD }));
+  assert.equal(
+    (await post('/api/users/yuklovchi/plan', { item: 'hour' }, { Cookie: admin })).status,
+    200,
+  );
+  const upload = (seconds) =>
+    req('/api/upload?name=suhbat.wav', {
+      method: 'POST',
+      headers: { Cookie: me, Origin: PUBLIC, 'Content-Type': 'application/octet-stream' },
+      body: wav(seconds),
+    });
+  // 60 daqiqa bor: 40 + 40 daqiqalik ikki fayldan faqat bittasi o'tadi.
+  const codes = (await Promise.all([upload(40 * 60), upload(40 * 60)])).map((r) => r.status);
+  assert.deepEqual(codes.sort(), [200, 413]);
+  assert.equal(
+    json(await req('/api/state', { headers: { Cookie: me } })).settings.me.minutesLeft,
+    20,
+  );
+});
+
+test('Payme: xaridni berib bo‘lmasa, tranzaksiya bajarilgan deb belgilanmaydi', async () => {
+  const res = await post(
+    '/api/signup',
+    { username: 'ochirilgan', name: 'O', company: 'O MChJ', password: 'ochirilgan-parol-1' },
+    { 'X-Forwarded-For': '198.51.100.80' },
+  );
+  const me = session(res);
+  const { order } = json(
+    await post(
+      '/api/billing/checkout',
+      { item: 'hour', qty: 1, provider: 'payme' },
+      { Cookie: me },
+    ),
+  );
+  const account = { order_id: order.id };
+  const amount = order.amount * 100;
+  assert.equal(
+    (await payme('CreateTransaction', { id: 'tx-del', time: Date.now(), amount, account })).result
+      .state,
+    1,
+  );
+  const admin = session(await post('/api/login', { username: 'admin', password: PASSWORD }));
+  assert.equal(
+    (
+      await req('/api/users/ochirilgan', {
+        method: 'DELETE',
+        headers: { Cookie: admin, Origin: PUBLIC },
+      })
+    ).status,
+    200,
+  );
+  assert.ok((await payme('PerformTransaction', { id: 'tx-del' })).error);
+  // Payme qayta so'raganda ham «bajarildi» deb javob bermaymiz.
+  assert.equal((await payme('CheckTransaction', { id: 'tx-del' })).result.state, 1);
+});
+
+function wav(seconds) {
+  const data = seconds * 1000;
+  const b = Buffer.alloc(44 + data, 128);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(1000, 24);
+  b.writeUInt32LE(1000, 28);
+  b.writeUInt16LE(1, 32);
+  b.writeUInt16LE(8, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(data, 40);
+  return b;
+}

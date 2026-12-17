@@ -593,32 +593,37 @@ async function handleUpload(req, res, url) {
   }
   // Davomiylikni serverning o'zi o'lchaydi: limit va daqiqa hisobi mijoz aytgan raqamga tayanmasin.
   const measured = await probeDurationMs(meetingFile(meeting.id, `audio/${file}`));
-  const tooLong = limit && measured && measured > limit + 60_000; // 1 daqiqa zaxira (sarlavha xatoligi)
-  const unknown = limit && !measured && !durationClaim;
-  if (tooLong || unknown) {
-    await deleteMeeting(meeting.id);
-    throw new HttpError(
-      tooLong ? 413 : 400,
-      tooLong
-        ? `Hisobingizda ${Math.round(limit / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`
-        : 'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
-    );
-  }
-  if (!measured && limit)
-    console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi brauzerdan olindi');
-  const durationMs = measured || durationClaim;
-  meeting.segments.push({
-    index: 1,
-    file,
-    startMs: 0,
-    durationMs,
-    bytes,
-    closed: true,
-    stt: 'pending',
+  // Tekshiruv va hisobdan yechish bitta qulf ichida, joriy qoldiqqa qarab: bir vaqtda yuklangan
+  // fayllar eski qoldiq bilan o'tib ketmasin.
+  await withUserLock(req.user.username, async () => {
+    const left = await maxDurationMs(req.user.username, meeting.id);
+    const tooLong = left && measured && measured > left + 60_000; // 1 daqiqa zaxira (sarlavha xatoligi)
+    const unknown = left && !measured && !durationClaim;
+    if (tooLong || unknown) {
+      await deleteMeeting(meeting.id);
+      throw new HttpError(
+        tooLong ? 413 : 400,
+        tooLong
+          ? `Hisobingizda ${Math.round(left / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`
+          : 'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
+      );
+    }
+    if (!measured && left)
+      console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi brauzerdan olindi');
+    const durationMs = measured || durationClaim;
+    meeting.segments.push({
+      index: 1,
+      file,
+      startMs: 0,
+      durationMs,
+      bytes,
+      closed: true,
+      stt: 'pending',
+    });
+    meeting.durationMs = durationMs;
+    await charge(meeting);
+    await saveMeeting(meeting);
   });
-  meeting.durationMs = durationMs;
-  await charge(meeting);
-  await saveMeeting(meeting);
   processMeeting(meeting.id);
   send(res, 200, { meeting: publicMeeting(meeting) });
 }
