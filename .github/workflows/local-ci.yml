@@ -28,6 +28,8 @@ jobs:
           cache: npm
           cache-dependency-path: apps/local/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - name: ffprobe (yuklangan audio davomiyligini o'lchash testlari uchun)
+        run: command -v ffprobe || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
       - run: npm test
       - name: Formatlash (Prettier, ildizdagi sozlama bilan)
         working-directory: .
