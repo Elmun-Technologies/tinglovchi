@@ -123,8 +123,9 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
   (alohida «tashkilot» yo‘q: har bir mijoz — bitta login, o‘z suhbatlarini ko‘radi).
 - `X-Forwarded-For` ning **oxirgi** qiymati olinadi (proksi qo‘shgani). Caddy/Traefik shunday ishlaydi. Oldida
   Cloudflare kabi yana bitta proksi bo‘lsa — hamma bitta IP bo‘lib ko‘rinadi; u holda sozlashni o‘zgartirish kerak.
-- Yuklangan faylning davomiyligini brauzer aytadi; brauzer o‘qiy olmasa (0), 60 daqiqalik bepul chegara
-  fayl uchun tekshirilmaydi.
+- Yuklangan faylning davomiyligini brauzer aytadi; limitli hisobda davomiyligi noma’lum (0) fayl rad etiladi.
+  Lekin server faylni o‘zi o‘lchamaydi: brauzerni chetlab o‘tib soxta davomiylik yuborish mumkin
+  (keyingi qadam: transkripsiyadagi vaqt belgilariga qarab haqiqiy daqiqani hisoblash).
 - Bir vaqtda bitta jarayon (bitta server nusxasi); navbat/ko‘p nusxa uchun mo‘ljallanmagan.
 - QClay shrifti pullik — o‘rniga bepul **Outfit** (`public/fonts/`, SIL OFL).
 - `apps/web` (Next.js dashboard) — alohida, eski mahsulot, **demo ma’lumot bilan**, SUHBAT Lokal’ga ulanmagan.

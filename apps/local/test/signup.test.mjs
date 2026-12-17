@@ -206,3 +206,30 @@ test('bir xil parcha bir vaqtda ikki marta kelsa, audio ikki marta yozilmaydi', 
   const file = path.join(dataDir, 'suhbatlar', meeting.id, 'audio', 'seg-001.webm');
   assert.equal(fs.statSync(file).size, audio.length);
 });
+
+test('bir vaqtda kelgan so‘rovlar: bitta login ikki marta ochilmaydi, oxirgi bepul suhbat ikki marta berilmaydi', async () => {
+  const same = await Promise.all([signup('egizak'), signup('egizak'), signup('egizak')]);
+  assert.deepEqual(same.map((r) => r.status).sort(), [200, 409, 409]);
+
+  const auth = { Cookie: session(await signup('mijoz5')) };
+  const many = await Promise.all([1, 2, 3, 4].map(() => post('/api/meetings', {}, auth)));
+  assert.deepEqual(
+    many.map((r) => r.status).sort(),
+    [200, 200, 402, 402],
+    'ikki bepul suhbatdan ortig‘i ochilmasin',
+  );
+});
+
+test('limitli hisob davomiyligi noma’lum faylni qabul qilmaydi', async () => {
+  const auth = { Cookie: session(await signup('mijoz6')) };
+  const upload = (q) =>
+    req(`/api/upload?name=suhbat.mp3${q}`, {
+      method: 'POST',
+      headers: { ...auth, Origin: PUBLIC, 'Content-Type': 'application/octet-stream' },
+      body: Buffer.alloc(1024, 1),
+    });
+  assert.equal((await upload('')).status, 400);
+  assert.equal((await upload('&durationMs=0')).status, 400);
+  assert.equal((await upload(`&durationMs=${61 * 60_000}`)).status, 413);
+  assert.equal((await upload(`&durationMs=${5 * 60_000}`)).status, 200);
+});
