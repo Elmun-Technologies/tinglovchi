@@ -54,6 +54,7 @@ const { checkAnthropic } = await import('./lib/analyze.mjs');
 const { DEMO_ANALYSIS } = await import('./lib/demo.mjs');
 const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
+const { probeDurationMs } = await import('./lib/media.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -492,12 +493,7 @@ async function handleUpload(req, res, url) {
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
   const durationClaim = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
   const limit = maxDurationMs(req.user.username);
-  // Limitli hisobda davomiyligi noma'lum fayl qabul qilinmaydi (aks holda limit va hisob chetlab o'tiladi).
-  if (limit && !durationClaim)
-    throw new HttpError(
-      400,
-      'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
-    );
+  // Brauzer aytgan davomiylik bo'yicha tez rad etish; haqiqiy tekshiruv fayl saqlangandan keyin (ffprobe).
   if (limit && durationClaim > limit)
     throw new HttpError(
       413,
@@ -528,7 +524,22 @@ async function handleUpload(req, res, url) {
     await deleteMeeting(meeting.id);
     throw err;
   }
-  const durationMs = durationClaim;
+  // Davomiylikni serverning o'zi o'lchaydi: limit va daqiqa hisobi mijoz aytgan raqamga tayanmasin.
+  const measured = await probeDurationMs(meetingFile(meeting.id, `audio/${file}`));
+  const tooLong = limit && measured && measured > limit + 60_000; // 1 daqiqa zaxira (sarlavha xatoligi)
+  const unknown = limit && !measured && !durationClaim;
+  if (tooLong || unknown) {
+    await deleteMeeting(meeting.id);
+    throw new HttpError(
+      tooLong ? 413 : 400,
+      tooLong
+        ? `Bepul hisobda fayl ${FREE_MAX_MINUTES} daqiqadan uzun bo‘lmasin. Uzunroq suhbat uchun biz bilan bog‘laning.`
+        : 'Fayl davomiyligini aniqlab bo‘lmadi. Uni mp3 yoki m4a qilib yuklang yoki suhbatni shu yerda yozib oling.',
+    );
+  }
+  if (!measured && limit)
+    console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi brauzerdan olindi');
+  const durationMs = measured || durationClaim;
   meeting.segments.push({
     index: 1,
     file,

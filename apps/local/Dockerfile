@@ -7,6 +7,9 @@ ENV NODE_ENV=production \
     SUHBAT_PORT=4780 \
     SUHBAT_TRUST_PROXY=1
 
+# ffmpeg (ffprobe): yuklangan audio davomiyligini serverning o'zi o'lchashi uchun (limit va daqiqa hisobi).
+RUN apk add --no-cache ffmpeg
+
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
