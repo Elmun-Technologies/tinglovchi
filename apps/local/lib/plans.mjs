@@ -11,7 +11,7 @@ const DEFAULT_PLANS = {
 // Har bir tarif nimani ochadi. Server shu jadval bo'yicha tekshiradi (UI faqat ko'rsatadi).
 //  seats — kompaniya hisobida nechta foydalanuvchi bo'lishi mumkin;
 //  analytics — kompaniya bo'yicha suhbatlar tahlili (kim qancha, ochiq vazifalar, qarorlar, mijozlar);
-//  kpBranding — mijozga yuboriladigan taklifda (KP) «Tinglovchi orqali tayyorlandi» yozuvi chiqmaydi;
+//  kpBranding — mijozga yuboriladigan taklifda (KP) «tinglovchi orqali tayyorlandi» yozuvi chiqmaydi;
 //  share — natijani havola orqali ulashish; sections — prezentatsiya bo'limlarini sozlash.
 // free — ro'yxatdan o'tgan, hali tarif olmagan kompaniya.
 export const PLAN_FEATURES = {

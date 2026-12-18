@@ -1,4 +1,4 @@
-// SUHBAT Lokal — sahifa mantig'i: Start → yozib olish → Stop → tahlil → prezentatsiya.
+// tinglovchi — sahifa mantig'i: Start → yozib olish → Stop → tahlil → prezentatsiya.
 const $ = (id) => document.getElementById(id);
 
 // Har 20 daqiqada yangi mustaqil audio fayl. (?segmentSeconds=N — faqat sinov uchun qisqartirish.)
@@ -14,6 +14,17 @@ let pollTimer = null;
 
 function show(view) {
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
+  document.body.classList.toggle('recording', view === 'rec');
+}
+
+// Yon menyudagi sahifalar: Suhbatlar, Jamoa va limit, Tarif.
+const PAGES = ['home', 'org', 'plan'];
+function showPage(page) {
+  for (const p of PAGES) $(`page-${p}`).hidden = p !== page;
+  for (const b of document.querySelectorAll('.nav-item[data-page]'))
+    b.classList.toggle('active', b.dataset.page === page);
+  $('limit-card').classList.toggle('active', page === 'plan');
+  window.scrollTo(0, 0);
 }
 
 function banner(text, { error = false, action = null } = {}) {
@@ -783,16 +794,15 @@ async function refresh() {
   }
   $('btn-logout').hidden = !settings.serverMode;
   const me = settings.me;
-  // Xodim/mijoz uchun «Sozlamalar» — faqat o'z profili (kalitlar administratorda).
-  $('btn-settings').hidden = Boolean(me && !me.admin && !settings.serverMode);
+  // API kalitlar va server sozlamalari mijozga umuman ko'rinmaydi: ularni biz sozlaymiz.
+  $('btn-settings').hidden = !me?.admin;
   $('btn-org').hidden = !me;
-  $('btn-org').textContent = me && !me.admin && me.company ? me.company : 'Kompaniya';
   renderQuota();
-  $('btn-logout').textContent = me && !me.admin ? `Chiqish · ${me.name || me.username}` : 'Chiqish';
+  renderMe();
   if (settings.serverMode)
     $('rec-note').textContent =
       'Audio har 5 soniyada serverga yuborilmoqda. Bu sahifani yopmang va kompyuterni uxlatmang.';
-  $('history-count').textContent = meetings.length ? `(${meetings.length})` : '';
+  $('history-count').textContent = meetings.length ? String(meetings.length) : '';
   renderHistory();
   if (!rec.active && !rec.uploadFailing) {
     if (me && !me.admin && settings.serverMode) {
@@ -872,7 +882,8 @@ function renderHistory() {
     } else {
       actions.append(
         button('Ochish', () => {
-          $('history').hidden = true;
+          showPage('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           if (m.status === 'processing') watch(m.id);
           else renderMeeting(m);
         }),
@@ -891,7 +902,7 @@ function renderHistory() {
             return;
           try {
             await api(`/api/meetings/${m.id}/retry`, { method: 'POST' });
-            $('history').hidden = true;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             watch(m.id);
           } catch (e) {
             banner(e.message, { error: true });
@@ -931,111 +942,229 @@ const fmtDay = (iso) =>
   new Date(iso).toLocaleDateString('uz-UZ', { day: 'numeric', month: 'long', year: 'numeric' });
 const canBuy = () => Boolean(settings?.billing && !settings.me?.admin);
 
-// Limitli hisob: nechta suhbat yoki daqiqa qolgani bosh sahifada ko'rinib tursin.
-function renderQuota() {
+// Limit: nechta suhbat yoki soat qolgani. Bosh sahifada bir qator, yon menyuda karta.
+function limitInfo() {
   const me = settings?.me;
+  if (!me || me.admin || !me.allowance || me.allowance === 'unlimited') return null;
+  const plan = me.plan && settings.billing?.plans.find((p) => p.id === me.plan);
+  if (plan) {
+    const left = me.minutesLeft || 0;
+    return {
+      label: `${plan.name} tarifi`,
+      value: `${fmtHours(left)} qoldi`,
+      share: plan.minutes ? left / plan.minutes : 0,
+      sub: `${fmtDay(me.planUntil)} gacha`,
+      text: `${plan.name}: ${fmtHours(left)} qoldi, ${fmtDay(me.planUntil)} gacha.`,
+      empty: left <= 0,
+    };
+  }
+  if (me.allowance === 'free') {
+    const left = Math.max(0, me.quota - (me.used || 0));
+    const minutes = me.maxMinutes ? ` Har bir suhbat ${me.maxMinutes} daqiqagacha.` : '';
+    return {
+      label: 'Sinov',
+      value: `${left} / ${me.quota} suhbat qoldi`,
+      share: me.quota ? left / me.quota : 0,
+      sub: 'Tariflarni ko‘rish',
+      text: `Sinov uchun ${left} / ${me.quota} suhbat qoldi.${minutes}`,
+      empty: left <= 0,
+    };
+  }
+  if (me.allowance === 'extra') {
+    const left = me.minutesLeft || 0;
+    return {
+      label: 'Qo‘shimcha vaqt',
+      value: `${fmtHours(left)} qoldi`,
+      share: Math.min(1, left / 60),
+      sub: 'Muddatsiz',
+      text: `Qo‘shimcha vaqt: ${fmtHours(left)} qoldi.`,
+      empty: left <= 0,
+    };
+  }
+  const expired =
+    me.planUntil && Date.parse(me.planUntil) < Date.now()
+      ? 'Tarif muddati tugadi.'
+      : 'Sinov suhbatlari tugadi.';
+  let text = expired;
+  if (!canBuy() && settings.contact) text += ` Davom ettirish uchun: ${settings.contact}`;
+  return { label: 'Limit', value: expired, share: 0, sub: 'Tarif tanlash', text, empty: true };
+}
+
+function renderQuota() {
+  const info = limitInfo();
   const note = $('quota-note');
+  const card = $('limit-card');
   note.replaceChildren();
-  if (!me || me.admin || !me.allowance || me.allowance === 'unlimited') {
+  if (!info) {
+    note.hidden = true;
+    card.hidden = true;
+    return;
+  }
+  // Yon menyudagi karta: bosilsa tariflar sahifasi ochiladi.
+  card.hidden = false;
+  card.classList.toggle('empty', info.empty);
+  $('limit-label').textContent = info.label;
+  $('limit-value').textContent = info.value;
+  $('limit-bar').style.width = `${Math.round(Math.max(0, Math.min(1, info.share)) * 100)}%`;
+  $('limit-sub').textContent = canBuy() ? info.sub : '';
+  // Bosh sahifada faqat limit oz qolganda yoki tugaganda eslatamiz.
+  if (!info.empty && info.share > 0.2) {
     note.hidden = true;
     return;
   }
-  let text;
-  if (me.allowance === 'plan' || (me.plan && me.allowance === 'none')) {
-    const plan = settings.billing?.plans.find((p) => p.id === me.plan);
-    text = `${plan?.name || 'Tarif'}: ${fmtHours(me.minutesLeft || 0)} qoldi, ${fmtDay(me.planUntil)} gacha.`;
-  } else if (me.allowance === 'free') {
-    const left = Math.max(0, me.quota - (me.used || 0));
-    const minutes = me.maxMinutes ? ` Har bir suhbat — ${me.maxMinutes} daqiqagacha.` : '';
-    text = `Bepul suhbatlar: ${left} / ${me.quota} qoldi.${minutes}`;
-  } else if (me.allowance === 'extra') {
-    text = `Qo‘shimcha vaqt: ${fmtHours(me.minutesLeft || 0)} qoldi.`;
-  } else {
-    text =
-      me.plan && !me.minutesLeft && me.planUntil && Date.parse(me.planUntil) < Date.now()
-        ? 'Tarif muddati tugadi.'
-        : 'Bepul suhbatlar tugadi.';
-    if (!canBuy() && settings.contact) text += ` Davom ettirish uchun: ${settings.contact}`;
-  }
-  note.append(text);
-  if (canBuy() && me.allowance !== 'plan') {
+  note.append(info.text);
+  if (canBuy()) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'link';
-    btn.textContent = me.allowance === 'none' ? 'Tarif tanlash' : 'Tariflar';
-    btn.onclick = openProfile;
+    btn.textContent = info.empty ? 'Tarif tanlash' : 'Tariflar';
+    btn.onclick = openPlans;
     note.append(' ', btn);
   }
   note.hidden = false;
 }
 
+// Yon menyu pastidagi foydalanuvchi kartasi.
+function renderMe() {
+  const me = settings?.me || {};
+  const name = me.name || (me.admin ? settings.companyName || 'Administrator' : me.username) || '';
+  $('me-name').textContent = name;
+  $('me-sub').textContent = me.admin
+    ? 'administrator'
+    : [me.company, me.role === 'member' ? 'jamoa a’zosi' : ''].filter(Boolean).join(' · ');
+  $('me-avatar').textContent = (name.trim()[0] || 't').toUpperCase();
+}
+
 // ---------------------------------------------------------------- Tarif va to'lov
-function renderPlanBox() {
-  const box = $('plan-box');
+const PLAN_POINTS = (p, days) => {
+  const f = p.features || {};
+  const out = [
+    `${fmtHours(p.minutes)} suhbat, ${days} kun`,
+    p.seats > 1 ? `${p.seats} kishilik jamoa, umumiy limit` : '1 kishi',
+    'Qisqa xulosa (5 slayd) va mijozga KP',
+  ];
+  if (f.analytics) out.push('Jamoa analitikasi: kim qancha, ochiq ishlar');
+  if (f.kpBranding) out.push('KP’da «tinglovchi» yozuvi chiqmaydi');
+  return out;
+};
+const payButtons = (providers, title, item, qty, cls) =>
+  providers.map((provider) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = cls;
+    btn.textContent = provider === 'payme' ? 'Payme' : 'Click';
+    btn.setAttribute('aria-label', `${title}: ${btn.textContent} orqali to‘lash`);
+    btn.onclick = () => checkout(item, provider, btn, qty);
+    return btn;
+  });
+
+function renderPlans() {
   const b = settings?.billing;
   const me = settings?.me || {};
-  if (!b || me.admin) {
-    box.hidden = true;
-    return;
-  }
-  box.hidden = false;
-  const active = me.plan && b.plans.find((p) => p.id === me.plan);
-  $('plan-status').textContent = active
-    ? `Hozir: ${active.name}, ${fmtHours(me.minutesLeft || 0)} qoldi, ${fmtDay(me.planUntil)} gacha.`
-    : me.allowance === 'free'
-      ? `Hozir: bepul (${Math.max(0, me.quota - (me.used || 0))} ta suhbat qoldi).`
-      : 'Hozir faol tarif yo‘q.';
-  const providers = Object.entries(b.providers)
-    .filter(([, on]) => on)
-    .map(([id]) => id);
+  $('plan-err').hidden = true;
   const list = $('plan-list');
   list.replaceChildren();
-  const row = (title, sub, item) => {
-    const el = document.createElement('div');
-    el.className = 'plan-row';
-    const text = document.createElement('div');
-    const strong = document.createElement('strong');
-    strong.textContent = title;
-    const small = document.createElement('small');
-    small.textContent = sub;
-    text.append(strong, document.createElement('br'), small);
-    el.append(text);
-    const actions = document.createElement('div');
-    actions.className = 'plan-actions';
-    for (const provider of providers) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ghost small';
-      btn.textContent = provider === 'payme' ? 'Payme' : 'Click';
-      btn.setAttribute('aria-label', `${title}: ${btn.textContent} orqali to‘lash`);
-      btn.onclick = () => checkout(item, provider, btn);
-      actions.append(btn);
-    }
-    el.append(actions);
-    list.append(el);
-  };
-  for (const p of b.plans)
-    row(`${p.name} — ${fmtSum(p.price)}`, `${fmtHours(p.minutes)} / ${b.planDays} kun`, p.id);
-  row(`1 soat qo‘shimcha — ${fmtSum(b.extraHourPrice)}`, 'Bir martalik, muddatsiz', 'hour');
+  if (!b || me.admin) {
+    $('plan-status').textContent = 'Tariflar';
+    $('plan-usage').hidden = true;
+    $('plan-extra-box').hidden = true;
+    $('plan-note').textContent = 'Administrator hisobi uchun tarif kerak emas.';
+    $('plan-note').hidden = false;
+    return;
+  }
+  const member = me.role === 'member';
+  const active = me.plan && b.plans.find((p) => p.id === me.plan);
+  const providers = member
+    ? []
+    : Object.entries(b.providers)
+        .filter(([, on]) => on)
+        .map(([id]) => id);
+
+  $('plan-status').textContent = active
+    ? `${active.name} tarifi`
+    : me.allowance === 'free'
+      ? 'Sinov davri'
+      : 'Tarif tanlang';
+  const usage = $('plan-usage');
+  if (active) {
+    const used = Math.max(0, active.minutes - (me.minutesLeft || 0));
+    $('plan-used').textContent =
+      `${fmtHours(used)} / ${fmtHours(active.minutes)} · ${fmtDay(me.planUntil)} gacha`;
+    $('plan-bar').style.width = `${Math.min(100, Math.round((used / active.minutes) * 100))}%`;
+    usage.hidden = false;
+  } else if (me.allowance === 'free') {
+    const used = Math.min(me.quota, me.used || 0);
+    $('plan-used').textContent = `${used} / ${me.quota} suhbat`;
+    $('plan-bar').style.width = `${me.quota ? Math.round((used / me.quota) * 100) : 0}%`;
+    usage.hidden = false;
+  } else usage.hidden = true;
+
+  // Tavsiya: Pro (yoki o'rtadagi tarif), agar hozirgi tarif bo'lmasa.
+  const pick = b.plans.find((p) => p.id === 'pro') || b.plans[Math.floor(b.plans.length / 2)];
+  list.classList.toggle('four', b.plans.length > 3);
+  for (const p of b.plans) {
+    const isActive = active?.id === p.id;
+    const card = el('article', undefined, `plan${p === pick && !active ? ' pick' : ''}`);
+    const head = el('div', undefined, 'plan-head');
+    head.append(el('h3', p.name));
+    if (isActive) head.append(el('span', 'Hozirgi', 'badge'));
+    else if (p === pick && !active) head.append(el('span', 'Tavsiya', 'badge gold'));
+    const price = el('p', undefined, 'plan-price');
+    price.append(el('b', fmtSum(p.price).replace(' so‘m', '')), el('span', ' so‘m / oy'));
+    const ul = el('ul', undefined, 'plan-points');
+    for (const t of PLAN_POINTS(p, b.planDays)) ul.append(el('li', t));
+    const actions = el('div', undefined, 'plan-pay');
+    actions.append(
+      ...payButtons(
+        providers,
+        `${p.name} tarifi`,
+        p.id,
+        1,
+        p === pick && !active ? 'pill primary-light' : 'pill dark',
+      ),
+    );
+    card.append(head, price, ul, actions);
+    list.append(card);
+  }
+
+  const extra = $('plan-extra-box');
+  extra.hidden = false;
+  $('plan-extra').textContent =
+    `1 soat ${fmtSum(b.extraHourPrice)}. Bir martalik, muddati tugamaydi. Limit tugaganda suhbat to‘xtab qolmasin.`;
+  const actions = $('plan-extra-actions');
+  actions.replaceChildren();
+  for (const qty of [1, 5]) {
+    for (const btn of payButtons(providers, `${qty} soat`, 'hour', qty, 'pill outline'))
+      actions.append(Object.assign(btn, { textContent: `+${qty} soat · ${btn.textContent}` }));
+  }
   const note = $('plan-note');
-  if (!providers.length) {
+  if (member) {
+    note.textContent = 'Tarifni kompaniya hisobi egasi tanlaydi va to‘laydi.';
+    note.hidden = false;
+  } else if (!providers.length) {
     note.textContent = `Onlayn to‘lov tez orada yoqiladi.${settings.contact ? ` Tarif ulash uchun: ${settings.contact}` : ''}`;
     note.hidden = false;
   } else note.hidden = true;
 }
 
-async function checkout(item, provider, btn) {
+function openPlans() {
+  if (rec.active) return;
+  renderPlans();
+  showPage('plan');
+}
+
+async function checkout(item, provider, btn, qty = 1) {
   btn.disabled = true;
-  $('profile-err').hidden = true;
+  $('plan-err').hidden = true;
   try {
     const { url } = await api('/api/billing/checkout', {
       method: 'POST',
-      json: { item, provider },
+      json: { item, provider, qty },
     });
     window.location.assign(url);
   } catch (err) {
-    $('profile-err').textContent = err.message;
-    $('profile-err').hidden = false;
+    $('plan-err').textContent = err.message;
+    $('plan-err').hidden = false;
     btn.disabled = false;
   }
 }
@@ -1061,7 +1190,6 @@ function openProfile() {
   f.company.value = me.company || '';
   f.team.value = me.team || '';
   $('profile-err').hidden = true;
-  renderPlanBox();
   $('profile').showModal();
 }
 
@@ -1112,10 +1240,61 @@ function fillKp(kp) {
   f.timeline.value = (kp.timeline || [])
     .map((t) => [t.phase, t.timeframe].filter(Boolean).join(' — '))
     .join('\n');
-  f.price.value = (kp.price || [])
-    .map((p) => [p.label, p.value].filter(Boolean).join(' — '))
-    .join('\n');
+  renderPriceRows(kp.price || []);
+  // Narx suhbatda aytilgan bo'lsa tahlildan olinadi; aytilmagan bo'lsa kompaniya o'zi yozadi.
+  $('kp-price-note').textContent = (kp.price || []).length
+    ? 'Suhbatdan olindi, kerak bo‘lsa o‘zgartiring'
+    : 'Suhbatda narx aytilmagan. Shu yerga o‘zingiz yozing, KP va PDF shu narx bilan chiqadi.';
+  $('kp-price-note').classList.toggle('empty', !(kp.price || []).length);
 }
+
+// Narx qatorlari: «Xizmat» va «Summa». Kamida bitta bo'sh qator turadi.
+function priceRow(label = '', value = '') {
+  const row = el('div', undefined, 'price-row');
+  const name = el('input');
+  name.type = 'text';
+  name.maxLength = 120;
+  name.placeholder = 'Xizmat yoki bosqich';
+  name.value = label;
+  name.setAttribute('aria-label', 'Narx: nomi');
+  const sum = el('input');
+  sum.type = 'text';
+  sum.maxLength = 80;
+  sum.placeholder = 'Summa, masalan 12 000 000 so‘m';
+  sum.value = value;
+  sum.setAttribute('aria-label', 'Narx: summa');
+  const del = el('button', '×', 'price-del');
+  del.type = 'button';
+  del.setAttribute('aria-label', 'Qatorni o‘chirish');
+  del.onclick = () => {
+    row.remove();
+    if (!$('kp-price-rows').children.length) $('kp-price-rows').append(priceRow());
+  };
+  row.append(name, sum, del);
+  return row;
+}
+function renderPriceRows(items) {
+  const box = $('kp-price-rows');
+  box.replaceChildren(...items.map((p) => priceRow(p.label, p.value)));
+  if (!items.length) box.append(priceRow());
+}
+function readPriceRows() {
+  return [...$('kp-price-rows').querySelectorAll('.price-row')]
+    .map((r) => {
+      const [label, value] = r.querySelectorAll('input');
+      return { label: label.value.trim(), value: value.value.trim() };
+    })
+    .filter((p) => p.label || p.value);
+}
+$('kp-price-add').onclick = () => {
+  const row = priceRow();
+  $('kp-price-rows').append(row);
+  row.querySelector('input').focus();
+};
+// KP narxsiz ketmasin: ko'rish yoki havola yaratishdan oldin bir marta so'raymiz.
+const priceMissingOk = () =>
+  readPriceRows().some((p) => p.value) ||
+  window.confirm('KP’da narx yozilmagan. Narxsiz davom etilsinmi?');
 
 function readKp() {
   const f = $('kp-form');
@@ -1127,7 +1306,7 @@ function readKp() {
     needs: lines(f.needs.value),
     offer: lines(f.offer.value),
     timeline: pairLines(f.timeline.value, 'phase', 'timeframe'),
-    price: pairLines(f.price.value, 'label', 'value'),
+    price: readPriceRows(),
     terms: f.terms.value,
     nextSteps: lines(f.nextSteps.value),
     contact: f.contact.value,
@@ -1179,6 +1358,7 @@ $('kp-form').addEventListener('submit', async (e) => {
 });
 $('kp-close').onclick = () => $('kp').close();
 $('kp-preview').onclick = async () => {
+  if (kpMeeting.canManage !== false && !priceMissingOk()) return;
   // Avval saqlab olinadi — ko'rish oynasi oxirgi tahrirni ko'rsatsin.
   const w = window.open('', '_blank');
   try {
@@ -1200,6 +1380,7 @@ $('kp-reset').onclick = async () => {
 };
 $('kp-share-btn').onclick = async () => {
   kpError('');
+  if (!priceMissingOk()) return;
   try {
     await saveKp();
     const { path } = await api(`/api/meetings/${kpMeeting.id}/share`, { method: 'POST' });
@@ -1245,11 +1426,14 @@ async function openOrg() {
   const owner = me.admin || me.role !== 'member';
   try {
     const data = await api('/api/org');
-    $('org-title').textContent = data.org?.name || me.company || 'Kompaniya';
+    $('org-title').textContent =
+      data.org?.name || me.company || settings?.companyName || 'Kompaniya';
     const seats = me.features?.seats;
-    $('org-seats').textContent = data.org
-      ? `${me.plan ? `Tarif: ${me.plan}. ` : 'Bepul hisob. '}O‘rinlar: ${data.org.members} / ${seats}.${owner ? '' : ' Sozlamalarni kompaniya hisobi egasi o‘zgartiradi.'}`
-      : '';
+    const plan = me.plan && settings?.billing?.plans.find((p) => p.id === me.plan);
+    $('org-plan').textContent = plan ? `${plan.name} tarifi` : 'Sinov';
+    $('org-plan').hidden = me.admin;
+    $('org-seats').textContent = data.org ? `${data.org.members} / ${seats} o‘rin` : '';
+    renderOrgLimit(plan, data.members || []);
     // Bo'limlar
     const chosen = new Set(data.settings.sections || data.defaultSections);
     const box = $('org-sections');
@@ -1270,13 +1454,51 @@ async function openOrg() {
     $('org-share').disabled = !owner;
     $('org-share-row').hidden = !data.org;
     $('org-save').hidden = !owner;
+    $('org-settings').hidden = !owner;
     $('org-members-box').hidden = !(data.org && owner);
     if (data.org && owner) renderMembers(data.members);
     loadAnalytics();
-    $('org').showModal();
+    showPage('org');
   } catch (e) {
     banner(e.message, { error: true });
   }
+}
+
+// Katta limit kartasi: qancha qoldi va kim qancha ishlatdi (umumiy limit).
+const MEMBER_TONES = ['#FF7A8C', '#D9B47C', '#F7F2EA', '#C8203C', '#9B1B30'];
+function renderOrgLimit(plan, members) {
+  const me = settings?.me || {};
+  const info = limitInfo();
+  const left = $('org-left');
+  const stack = $('org-stack');
+  const legend = $('org-legend');
+  stack.replaceChildren();
+  legend.replaceChildren();
+  $('org-buy').hidden = !canBuy();
+  if (!info) {
+    left.textContent = 'Cheklovsiz';
+    $('org-left-sub').textContent = me.admin ? 'Administrator hisobi' : '';
+    stack.hidden = true;
+    return;
+  }
+  left.textContent = info.value.replace(' qoldi', '');
+  $('org-left-sub').textContent =
+    `qoldi · ${info.label}${plan ? `, ${fmtDay(me.planUntil)} gacha` : ''}`;
+  const total = plan?.minutes || 0;
+  const used = members.filter((u) => u.minutesUsed > 0);
+  stack.hidden = !(total && used.length);
+  used.forEach((u, i) => {
+    const tone = MEMBER_TONES[i % MEMBER_TONES.length];
+    const part = el('i');
+    part.style.width = `${Math.min(100, (u.minutesUsed / total) * 100)}%`;
+    part.style.background = tone;
+    stack.append(part);
+    const li = el('li');
+    const dot = el('span', undefined, 'dot');
+    dot.style.background = tone;
+    li.append(dot, document.createTextNode(`${u.name || u.username}: ${fmtHours(u.minutesUsed)}`));
+    legend.append(li);
+  });
 }
 
 function renderMembers(members) {
@@ -1349,7 +1571,6 @@ $('org-save').onclick = async () => {
     orgError(e.message);
   }
 };
-$('org-close').onclick = () => $('org').close();
 $('btn-org').onclick = openOrg;
 
 async function loadAnalytics() {
@@ -1658,7 +1879,6 @@ $('file-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file || rec.active) return;
-  $('history').hidden = true;
   $('proc-stage').textContent = 'Fayl yuklanmoqda…';
   show('proc');
   try {
@@ -1690,11 +1910,13 @@ $('btn-logout').onclick = async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   location.reload();
 };
-$('btn-history').onclick = () => {
-  $('history').hidden = !$('history').hidden;
-  if (!$('history').hidden) refresh();
+$('nav-home').onclick = () => {
+  showPage('home');
+  refresh();
 };
-document.querySelector('[data-close="history"]').onclick = () => ($('history').hidden = true);
+$('limit-card').onclick = openPlans;
+$('org-buy').onclick = openPlans;
+$('btn-profile').onclick = openProfile;
 $('btn-retry').onclick = async () => {
   const id = currentId;
   if (!id) return;

@@ -59,7 +59,7 @@ fetch('/api/signup-info')
     document.querySelector('[data-signup-link]').hidden = false;
     const free = document.querySelector('[data-free]');
     free.textContent = info.freeMeetings
-      ? `Dastlabki ${info.freeMeetings} ta suhbatni yozib olish va tahlil qilish — bepul.`
+      ? `Hisob oching va dastlabki ${info.freeMeetings} ta suhbatda sinab ko‘ring.`
       : 'Hisob oching va ishni boshlang.';
     if (location.hash === '#signup') show('signup');
   })

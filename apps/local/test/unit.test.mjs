@@ -210,9 +210,9 @@ test('KP qoralamasi: mijoz talablari, kelishuvlar, narx; risklar va ichki ma’l
   assert.ok(kp.needs.length > 0 && kp.needs.length <= 6);
   assert.ok(kp.offer.length > 0);
   const html = renderProposal(kp, meeting, { branding: false });
-  assert.ok(!html.includes('Tinglovchi orqali tayyorlandi'));
+  assert.ok(!html.includes('tinglovchi orqali tayyorlandi'));
   assert.ok(!html.includes(DEMO_ANALYSIS.risks[0].risk));
-  assert.ok(renderProposal(kp, meeting).includes('Tinglovchi orqali tayyorlandi'));
+  assert.ok(renderProposal(kp, meeting).includes('tinglovchi orqali tayyorlandi'));
   // Mijoz tomonidan talab bo'lmasa, ichki talablar KP'ga tushmaydi.
   const internalOnly = draftProposal(
     {

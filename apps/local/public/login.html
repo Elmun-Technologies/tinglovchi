@@ -3,13 +3,41 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SUHBAT — kirish</title>
+    <title>tinglovchi · kirish</title>
+    <meta name="theme-color" content="#1a0408" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/login.js"></script>
   </head>
-  <body>
-    <header class="top"><div class="brand">SUHBAT</div></header>
-    <main id="stage">
+  <body class="auth">
+    <section class="auth-brand" aria-hidden="true">
+      <div class="glow"></div>
+      <div class="logo">
+        <svg class="logo-seed" viewBox="0 0 120 140">
+          <defs>
+            <radialGradient id="lg-seed" cx="0.36" cy="0.3" r="0.85">
+              <stop offset="0" stop-color="#FF7A8C" />
+              <stop offset="0.35" stop-color="#C8203C" />
+              <stop offset="0.75" stop-color="#7A0E22" />
+              <stop offset="1" stop-color="#3D0612" />
+            </radialGradient>
+          </defs>
+          <path
+            d="M60 6C72 6 104 40 108 80C112 114 88 134 60 134C32 134 8 114 12 80C16 40 48 6 60 6Z"
+            fill="url(#lg-seed)"
+          />
+          <rect x="45" y="71" width="6" height="30" rx="3" fill="#fff" />
+          <rect x="57" y="63" width="6" height="46" rx="3" fill="#fff" />
+          <rect x="69" y="71" width="6" height="30" rx="3" fill="#fff" />
+        </svg>
+        <span>tinglovchi</span>
+      </div>
+      <p class="glass auth-title">Suhbat tugadi.<br />Xulosa tayyor.</p>
+      <p class="auth-lead">
+        Uchrashuvni yozib oling. Bir necha daqiqada 5 slaydli qisqa xulosa va mijozga yuboriladigan
+        KP qoralamasi tayyor bo‘ladi.
+      </p>
+    </section>
+    <main id="stage" class="auth-forms">
       <form id="login" class="view login-form">
         <h2>Kirish</h2>
         <p class="hint">Login va parolingizni kiriting.</p>
@@ -33,7 +61,7 @@
           required
           autofocus
         />
-        <button class="primary" type="submit">Kirish</button>
+        <button class="pill dark" type="submit">Kirish</button>
         <p class="login-err" role="alert" hidden></p>
         <p class="hint" data-signup-link hidden>
           Hisobingiz yo‘qmi? <a href="#signup" data-show="signup">Ro‘yxatdan o‘ting</a>
@@ -85,9 +113,9 @@
           required
           minlength="8"
         />
-        <button class="primary" type="submit">Hisob ochish</button>
+        <button class="pill dark" type="submit">Hisob ochish</button>
         <p class="login-err" role="alert" hidden></p>
-        <p class="hint"><a href="#login" data-show="login">Hisobim bor — kirish</a></p>
+        <p class="hint"><a href="#login" data-show="login">Hisobim bor, kirish</a></p>
       </form>
     </main>
   </body>
