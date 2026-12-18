@@ -265,6 +265,8 @@ export class TelegramError extends Error {
 
 /**
  * hooks.onTaskToggle({ meetingId, taskId, chatId }) → { ok, done, error } — «bajarildi» tugmasi bosilganda.
+ * hooks.onAudio({ chatId, username, media, reply }) — ulangan hisobdan kelgan audio.
+ * hooks.onCommand({ chatId, username, command, args, reply }) — ulangan hisob buyrug'i (hooks.commands'dan).
  */
 export function createTelegram({
   dataDir,
@@ -490,6 +492,12 @@ export function createTelegram({
     const chatId = q.message?.chat?.id;
     const answer = (text) =>
       call('answerCallbackQuery', { callback_query_id: q.id, text }).catch(() => {});
+    // «cmd:/eslatma #ab12cd34» — tugma bilan tanlangan buyruq (masalan, mijozni tanlash).
+    if (data.startsWith('cmd:') && chatId) {
+      await answer('');
+      const [command, ...rest] = data.slice(4).trim().split(/\s+/);
+      return handleCommand(chatId, command.toLowerCase(), rest.join(' '));
+    }
     const m = data.match(/^t:([0-9a-z_-]{10,40}):([a-f0-9]{10})$/);
     if (!m || !chatId || !hooks.onTaskToggle) return answer('');
     let r;
@@ -515,6 +523,32 @@ export function createTelegram({
       message_id: q.message.message_id,
       reply_markup: { inline_keyboard: next },
     }).catch(() => {}); // «message is not modified» va h.k. — muhim emas
+  }
+
+  /**
+   * Ulangan hisob buyruqlari (/eslatma, /hisobot …): serverda bajariladi (hooks.onCommand).
+   * hooks.commands — qaysi buyruqlar serverga tegishli (ulanmagan chatga yo'l-yo'riq shular uchun).
+   */
+  async function handleCommand(chatId, command, args) {
+    if (!hooks.onCommand || !(hooks.commands || []).includes(command)) return false;
+    const reply = (text, markup = null) =>
+      send(chatId, text, markup).catch((err) =>
+        log.warn?.(`  Telegram: javob yuborilmadi (${err.message})`),
+      );
+    const username = accountOf(chatId);
+    if (!username) {
+      await reply(
+        'Bu buyruq uchun avval botni tinglovchi hisobingizga ulang: saytda «Profil» → «Telegram’ni ulash».',
+      );
+      return true;
+    }
+    try {
+      await hooks.onCommand({ chatId, username, command, args: String(args || '').trim(), reply });
+    } catch (err) {
+      log.warn?.(`  Telegram: ${command} bajarilmadi (${err.message})`);
+      await reply('Xato yuz berdi, birozdan keyin urinib ko‘ring.');
+    }
+    return true;
   }
 
   /** Botga yuborilgan audio: hisob ulangan bo'lsa — serverga (hooks.onAudio), bo'lmasa — yo'l-yo'riq. */
@@ -573,7 +607,11 @@ export function createTelegram({
       ).catch(() => {});
       return;
     }
-    if (command !== '/start') return;
+    if (command !== '/start') {
+      const args = msg.text.trim().slice(cmd.length);
+      await handleCommand(chatId, command, args);
+      return;
+    }
 
     if (u) db.chats[u] = { chatId, at: new Date().toISOString() };
     if (payload.startsWith('acc_')) {
@@ -594,7 +632,7 @@ export function createTelegram({
       await send(
         chatId,
         l
-          ? 'Hisobingiz ulandi ✓\nEndi shu yerga ovozli xabar yoki suhbat yozuvini (mp3, m4a, ogg, wav — 20 MB gacha) yuboring: tahlil qilib, qisqa xulosa va vazifalarni shu yerga qaytaraman.'
+          ? 'Hisobingiz ulandi ✓\nEndi shu yerga ovozli xabar yoki suhbat yozuvini (mp3, m4a, ogg, wav — 20 MB gacha) yuboring: tahlil qilib, qisqa xulosa va vazifalarni shu yerga qaytaraman.\nUchrashuv oldidan: /eslatma va mijoz nomi — oldin nima kelishilgani va nima ochiq qolgani.'
           : 'Bu havola eskirgan yoki ishlatilgan. Saytda «Profil» → «Telegram’ni ulash» orqali yangisini oling.',
       ).catch(() => {});
       if (!l) return;

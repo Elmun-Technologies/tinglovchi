@@ -74,6 +74,8 @@ const {
 } = await import('./lib/telegram.mjs');
 const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
 const { askMeeting, cleanQuestion } = await import('./lib/ask.mjs');
+const { clientKey, clientHash, listClients, findClient, buildBrief, formatBrief } =
+  await import('./lib/brief.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -1143,6 +1145,14 @@ async function api(req, res, url) {
   }
   if (parts[1] === 'billing') return handleBilling(req, res, parts);
   if (parts[1] === 'tasks' && parts.length === 2 && m === 'GET') return handleTaskBoard(req, res);
+  if (parts[1] === 'clients' && parts.length === 2 && m === 'GET') {
+    return send(res, 200, { clients: listClients(await clientEntries(req.user)) });
+  }
+  if (parts[1] === 'brief' && parts.length === 2 && m === 'GET') {
+    const brief = await briefFor(req.user, url.searchParams.get('client') || '');
+    if (!brief) throw new HttpError(404, 'Bu mijoz bilan tahlil qilingan suhbat topilmadi');
+    return send(res, 200, { brief });
+  }
   if (parts[1] === 'telegram' && parts.length === 2 && m === 'GET')
     return send(res, 200, { enabled: Boolean(telegram), bot: telegram?.botUsername || '' });
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
@@ -1549,6 +1559,72 @@ async function handleTaskBoard(req, res) {
       canEdit: canManage(req.user, meeting),
     }));
   return send(res, 200, { counts, tasks: open });
+}
+
+// ---------------------------------------------------------------- Uchrashuv oldidan eslatma
+/** Foydalanuvchi ko'ra oladigan tayyor suhbatlar tahlili bilan (mijozlar bo'yicha guruhlash uchun). */
+async function clientEntries(user) {
+  const out = [];
+  for (const m of await listMeetings()) {
+    if (m.status !== 'ready' || !canAccess(user, m)) continue;
+    const analysis = await readAnalysis(m.id);
+    if (analysis) out.push({ meeting: m, analysis });
+  }
+  return out;
+}
+
+/** Mijoz (kalit, nom yoki uning bir qismi) bo'yicha eslatma; topilmasa — null. */
+async function briefFor(user, query, entries = null) {
+  entries ||= await clientEntries(user);
+  const client = findClient(listClients(entries), query);
+  if (!client) return null;
+  return buildBrief(entries.filter((e) => clientKey(e.analysis.client) === client.key));
+}
+
+const TG_COMMANDS = ['/eslatma'];
+
+/** Botdagi buyruqlar (faqat ulangan hisobdan). */
+async function onTelegramCommand({ username, command, args, reply }) {
+  const user = telegramUser(username);
+  if (!user) {
+    await telegram.unlinkAccount(username);
+    return reply(
+      'Bu chat ulangan hisob topilmadi. Saytda «Profil» → «Telegram’ni ulash» orqali qayta ulang.',
+    );
+  }
+  if (command === '/eslatma') return telegramBrief(user, args, reply);
+}
+
+async function telegramBrief(user, query, reply) {
+  const entries = await clientEntries(user);
+  const clients = listClients(entries);
+  if (!clients.length)
+    return reply(
+      'Hali mijoz nomi aniqlangan suhbat yo‘q. Mijoz bilan suhbatni yozib oling yoki yuboring — keyingi uchrashuv oldidan shu yerda eslatma tayyor bo‘ladi.',
+    );
+  const hash = query.match(/^#([a-f0-9]{8})$/)?.[1];
+  const client = hash
+    ? clients.find((c) => clientHash(c.key) === hash)
+    : query
+      ? findClient(clients, query)
+      : null;
+  if (!client) {
+    const keyboard = clients.slice(0, 8).map((c) => [
+      {
+        text: `${c.name.slice(0, 40)} · ${c.meetings} ta`,
+        callback_data: `cmd:/eslatma #${clientHash(c.key)}`,
+      },
+    ]);
+    return reply(
+      query && !hash
+        ? `«${esc(query.slice(0, 80))}» nomli mijoz topilmadi. Ro‘yxatdan tanlang:`
+        : 'Qaysi mijoz bilan uchrashasiz?',
+      { inline_keyboard: keyboard },
+    );
+  }
+  const brief = buildBrief(entries.filter((e) => clientKey(e.analysis.client) === client.key));
+  const url = `${PUBLIC_URL || appUrl}/?eslatma=${encodeURIComponent(client.key)}`;
+  return reply(formatBrief(brief, { url }));
 }
 
 // ---------------------------------------------------------------- Telegram botga audio
@@ -2019,7 +2095,12 @@ if (TELEGRAM_CONFIG) {
   telegram = createTelegram({
     dataDir: DATA_DIR,
     config: TELEGRAM_CONFIG,
-    hooks: { onTaskToggle, onAudio: onTelegramAudio },
+    hooks: {
+      onTaskToggle,
+      onAudio: onTelegramAudio,
+      onCommand: onTelegramCommand,
+      commands: TG_COMMANDS,
+    },
   });
   const bot = await telegram.init();
   for (const id of telegramNotifyLater.splice(0)) notifyTelegramWhenReady(id);

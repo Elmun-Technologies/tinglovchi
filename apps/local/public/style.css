@@ -2217,3 +2217,122 @@ a.ask-time:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ================================================================ Uchrashuv oldidan eslatma */
+.brief-box {
+  margin-bottom: 32px;
+}
+.brief-pick select {
+  min-width: 220px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+}
+.brief-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-body {
+  margin-top: 12px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.brief-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-summary {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+.brief-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.brief-col h3,
+.brief-risks h3 {
+  margin: 0 0 8px;
+  font-family: var(--head);
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brief-col ul,
+.brief-risks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.brief-col li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.brief-col li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.brief-risks li {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.brief-risks li::before {
+  content: '• ';
+  color: var(--anor);
+}
+.brief-src,
+.brief-who {
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief-src {
+  text-decoration: none;
+}
+.brief-src:hover {
+  color: var(--anor);
+}
+.brief-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-meetings {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.brief-meetings a {
+  color: inherit;
+}
+@media (max-width: 860px) {
+  .brief-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
