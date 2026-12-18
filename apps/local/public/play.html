@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1a0408" />
+    <title>Yozuvni eshitish · tinglovchi</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 140'%3E%3Cpath d='M60 6C72 6 104 40 108 80C112 114 88 134 60 134C32 134 8 114 12 80C16 40 48 6 60 6Z' fill='%239B1B30'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="player-page">
+    <main class="player-wrap">
+      <header class="player-head">
+        <span class="eyebrow">Yozuvni eshitish</span>
+        <h1 id="pl-title">Suhbat</h1>
+        <p id="pl-meta" class="hint"></p>
+      </header>
+      <section class="card player-card">
+        <div class="player-now">
+          <span id="pl-clock" class="player-clock">0:00</span>
+          <span id="pl-part" class="muted"></span>
+        </div>
+        <audio id="pl-audio" controls preload="metadata"></audio>
+        <div class="player-skip">
+          <button id="pl-back" class="pill outline" type="button">−10 s</button>
+          <button id="pl-fwd" class="pill outline" type="button">+10 s</button>
+        </div>
+        <p id="pl-error" class="player-error" hidden></p>
+      </section>
+      <section id="pl-tr-box" class="card player-tr" hidden>
+        <h2>Transkript</h2>
+        <p class="hint">Istalgan qatorni bosing — yozuv shu joydan eshitiladi.</p>
+        <ol id="pl-tr" class="tr-lines"></ol>
+      </section>
+    </main>
+    <script src="/play.js" type="module"></script>
+  </body>
+</html>

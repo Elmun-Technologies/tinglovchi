@@ -69,10 +69,15 @@ const fmtClock = (ms) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
 };
-const fmtCost = (c) =>
-  c && typeof c.usd === 'number'
-    ? ` · Claude ≈ $${c.usd.toFixed(2)}${c.runs > 1 ? ` (${c.runs} marta)` : ''}`
-    : '';
+const fmtCost = (c, a) => {
+  const base =
+    c && typeof c.usd === 'number'
+      ? ` · Claude ≈ $${c.usd.toFixed(2)}${c.runs > 1 ? ` (${c.runs} marta)` : ''}`
+      : '';
+  return a && typeof a.usd === 'number' && a.count
+    ? `${base} · savollar ≈ $${a.usd.toFixed(2)} (${a.count} ta)`
+    : base;
+};
 const fmtDuration = (ms) => {
   if (ms > 0 && ms < 60000) return `${Math.max(1, Math.round(ms / 1000))} soniya`;
   const min = Math.round(ms / 60000);
@@ -841,7 +846,9 @@ function renderHistory() {
     item.className = 'item';
     const title = document.createElement('div');
     title.className = 'item-title';
-    title.textContent = m.title || (m.source === 'upload' ? m.note || 'Yuklangan fayl' : 'Suhbat');
+    title.textContent =
+      m.title ||
+      (m.source === 'upload' || m.source === 'telegram' ? m.note || 'Yuklangan fayl' : 'Suhbat');
     const tag = document.createElement('span');
     tag.className = `tag ${m.status}`;
     tag.textContent = m.live ? 'Yozilmoqda' : STATUS_LABEL[m.status] || m.status;
@@ -852,7 +859,8 @@ function renderHistory() {
       settings?.serverMode && m.owner !== settings.me?.username
         ? ` · ${m.ownerName || m.owner}`
         : '';
-    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost)}${who}`;
+    const via = m.source === 'telegram' ? ' · Telegram’dan' : '';
+    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${via}${fmtCost(m.cost, m.askCost)}${who}`;
     const actions = document.createElement('div');
     actions.className = 'item-actions';
     const link = (label, href) => {
@@ -1043,6 +1051,7 @@ const PLAN_POINTS = (p, days) => {
     p.seats > 1 ? `${p.seats} kishilik jamoa, umumiy limit` : '1 kishi',
     'Qisqa xulosa (5 slayd) va mijozga KP',
   ];
+  if (f.ask) out.push('Suhbatga savol berish: javob yozuvdagi vaqti bilan');
   if (f.analytics) out.push('Jamoa analitikasi: kim qancha, ochiq ishlar');
   if (f.kpBranding) out.push('KP’da «tinglovchi» yozuvi chiqmaydi');
   return out;

@@ -1857,3 +1857,498 @@ body.auth {
     padding: 28px 20px 48px;
   }
 }
+
+/* ================================================================ Vazifa holati */
+.ready-tasks {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: left;
+}
+.ready-tasks h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ready-tasks .hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.task-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.task-list.boxed {
+  margin-top: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.task-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.task-list.boxed .task-row {
+  padding: 14px 18px;
+}
+.task-list .task-row:last-child {
+  border-bottom: 0;
+}
+.task-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--ok);
+  cursor: pointer;
+}
+.task-row input[type='checkbox']:disabled {
+  cursor: default;
+}
+.task-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.task-title {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.task-row.done .task-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.task-meta,
+.task-meeting {
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-meeting {
+  text-decoration: none;
+}
+.task-meeting:hover {
+  color: var(--anor);
+}
+.task-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+.task-due {
+  color: var(--kul);
+  font-size: 12px;
+}
+.task-due.editable {
+  cursor: pointer;
+  border-bottom: 1px dashed var(--line);
+}
+.task-date {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.task-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--krem-2);
+  color: var(--kul);
+  font-size: 11px;
+  font-weight: 600;
+}
+.task-state.overdue {
+  background: rgba(155, 27, 48, 0.12);
+  color: var(--anor);
+}
+.task-state.soon {
+  background: rgba(217, 180, 124, 0.25);
+  color: #8a5a12;
+}
+.task-state.done {
+  background: rgba(47, 122, 85, 0.12);
+  color: var(--ok);
+}
+.task-board {
+  margin-bottom: 32px;
+}
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.task-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+#board-more {
+  margin-top: 10px;
+}
+@media (max-width: 560px) {
+  .task-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .task-right {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+/* ================================================================ Yozuvni eshitish */
+body.player-page {
+  display: block;
+  min-height: 100vh;
+}
+.player-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.player-head h1 {
+  margin-top: 6px;
+  font-size: clamp(26px, 4vw, 38px);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.player-card {
+  position: sticky;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.player-now {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.player-clock {
+  font-size: 34px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  color: var(--anor);
+}
+.player-card audio {
+  width: 100%;
+}
+.player-skip {
+  display: flex;
+  gap: 8px;
+}
+.player-error {
+  color: var(--anor);
+  font-size: 14px;
+}
+.player-tr h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tr-lines {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.tr-lines li {
+  padding: 8px 10px;
+  border-radius: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.tr-lines li:hover {
+  background: var(--krem);
+}
+.tr-lines li.active {
+  background: rgba(155, 27, 48, 0.08);
+}
+.tr-lines b {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.tr-time {
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0 8px 0 0;
+  cursor: pointer;
+}
+a.task-play {
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+}
+a.task-play:hover {
+  color: var(--anor);
+}
+
+/* ---- Suhbatga savol berish */
+.ready-ask {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: left;
+}
+.ready-ask h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ready-ask .hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.ask-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.ask-form input:focus {
+  outline: 2px solid var(--oltin);
+  outline-offset: 1px;
+}
+.ask-locked {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--krem-2);
+  color: var(--kul);
+  font-size: 14px;
+}
+.ask-error {
+  margin: 8px 0 0;
+  color: var(--anor-deep);
+  font-size: 13px;
+}
+.ask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.ask-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.ask-q {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.ask-a {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.ask-cites {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--kul);
+}
+.ask-cites li {
+  margin-top: 4px;
+}
+a.ask-time {
+  color: var(--anor-deep);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+  white-space: nowrap;
+}
+a.ask-time:hover {
+  color: var(--anor);
+}
+@media (max-width: 520px) {
+  .ask-form {
+    flex-direction: column;
+  }
+}
+
+/* Profil → Telegram bot */
+.tg-link {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.1));
+}
+.tg-link h4 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.tg-link-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+dialog .tg-weekly {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+dialog .tg-weekly input {
+  display: inline-block;
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--anor);
+}
+
+/* ================================================================ Uchrashuv oldidan eslatma */
+.brief-box {
+  margin-bottom: 32px;
+}
+.brief-pick select {
+  min-width: 220px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+}
+.brief-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-body {
+  margin-top: 12px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.brief-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-summary {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+.brief-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.brief-col h3,
+.brief-risks h3 {
+  margin: 0 0 8px;
+  font-family: var(--head);
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brief-col ul,
+.brief-risks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.brief-col li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.brief-col li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.brief-risks li {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.brief-risks li::before {
+  content: '• ';
+  color: var(--anor);
+}
+.brief-src,
+.brief-who {
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief-src {
+  text-decoration: none;
+}
+.brief-src:hover {
+  color: var(--anor);
+}
+.brief-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.brief-meetings {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.brief-meetings a {
+  color: inherit;
+}
+@media (max-width: 860px) {
+  .brief-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

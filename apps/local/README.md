@@ -110,6 +110,95 @@ qanday kalit kiritmaydi.
 - Server rejimida bot webhook orqali ishlaydi (`<SUHBAT_PUBLIC_URL>/api/telegram/webhook`, ishga tushganda
   avtomatik o‘rnatiladi), lokal rejimda — o‘zi so‘rab turadi (getUpdates).
 
+## Telegram botga audio
+
+Xuddi shu bot orqali yozuvni saytga kirmasdan tahlil qilish mumkin: **Profil → Telegram’ni ulash** havolasini
+ochib **Start** bosasiz, chat hisobingizga ulanadi. Shundan keyin botga ovozli xabar yoki diktofon yozuvini
+(mp3, m4a, ogg, wav va h.k.) yuborsangiz, u hisobingizda oddiy suhbat bo‘lib tahlil qilinadi va tayyor
+bo‘lgach shu chatga qisqa xulosa, qarorlar va vazifalar ro‘yxati («bajarildi» tugmalari bilan) hamda saytdagi
+to‘liq natija havolasi keladi. Suhbat saytdagi ro‘yxatda ham «Telegram’dan» belgisi bilan chiqadi.
+
+- Telegram Bot API cheklovi: bot 20 MB gacha faylni yuklab oladi. Kattaroq yozuv saytda yuklanadi.
+- Tarif limiti va daqiqalar saytdagidek hisoblanadi. Bir hisobdan soatiga 10 tagacha yozuv
+  (`TELEGRAM_AUDIO_HOURLY_LIMIT`).
+- Ulash havolasi 30 daqiqa amal qiladi va bir marta ishlatiladi. Hisobni Profil’da **Uzish** yoki botda
+  `/stop` bilan uzish mumkin. Ulanmagan chatdan kelgan audio qabul qilinmaydi.
+- Server yozuv tahlil qilinayotganda qayta ishga tushsa ham, natija tayyor bo‘lgach chatga yuboriladi.
+
+## Haftalik rahbar hisoboti
+
+Har dushanba soat 9:00 da (Toshkent vaqti) kompaniya egasining Telegram’iga qisqa hisobot keladi:
+oxirgi 7 kunda nechta suhbat bo‘lgani, nechta vazifa ochiq va nechtasi **kechikkan**, kim nechta ochiq
+vazifani ushlab turibdi, shu hafta nechta vazifa bajarilgani va shu hafta **kelishilgan** yangi qarorlar.
+Pastida vazifalar nazoratini ochadigan havola bor.
+
+- Hisobot Telegram hisobi ulangan kompaniya egasiga (mahalliy rejimda — administratorga) boradi. Jamoa
+  a’zolariga yuborilmaydi.
+- Saqlangan tahlillar va vazifa holatlaridan yig‘iladi, Claude chaqirilmaydi — qo‘shimcha xarajat yo‘q.
+  Aytadigan narsa bo‘lmasa (suhbat ham, ochiq vazifa ham yo‘q) xabar yuborilmaydi.
+- Profil oynasidagi **Haftalik hisobot** belgisi yoki botdagi `/hisobot_off` va `/hisobot_on` bilan
+  o‘chirib-yoqiladi. `/hisobot` — hisobotni hozir olish.
+- Kun va soat `WEEKLY_REPORT_DAY` (0 — yakshanba … 6 — shanba) va `WEEKLY_REPORT_HOUR` bilan o‘zgartiriladi;
+  `WEEKLY_REPORT=0` — butunlay o‘chiq. Bir kunda ikki marta yuborilmaydi, server qayta ishga tushsa ham.
+
+## Uchrashuv oldidan eslatma
+
+Bosh sahifadagi **Uchrashuvga tayyorlanish** blokida mijozni tanlaysiz va shu mijoz bilan oldingi barcha
+suhbatlardan yig‘ilgan eslatma chiqadi: oxirgi uchrashuv qachon bo‘lgani va uning qisqa xulosasi,
+**kelishilgan** qarorlar, **kim nima va’da qilgan** (bajarilmagan vazifalar va yuborishlar, kechikkani
+birinchi) va **ochiq qolgan** savollar hamda kelishilmagan takliflar. Har bir band yonida qaysi suhbatdan
+olingani ko‘rsatiladi.
+
+- Mijozlar tahlildagi mijoz nomi bo‘yicha guruhlanadi: katta-kichik harf, qo‘shtirnoq va yuridik shakl
+  (MChJ, OOO, LLC va h.k.) farq qilmaydi. Nomi aniqlanmagan suhbatlar ro‘yxatga kirmaydi.
+- Eslatma saqlangan tahlillardan yig‘iladi, Claude qayta chaqirilmaydi — qo‘shimcha xarajat yo‘q.
+- Har kim faqat o‘zi ko‘ra oladigan suhbatlar bo‘yicha eslatma oladi (kompaniya egasi — butun jamoanikini).
+- Telegram’da (hisob ulangan chatda): `/eslatma Namuna Savdo` — shu mijoz bo‘yicha eslatma; nomsiz
+  `/eslatma` — oxirgi mijozlar tugma bilan chiqadi. Xabar ostidagi havola saytda shu mijozni ochadi.
+
+## Vazifa holatini kuzatish
+
+Natija ekranida suhbatdagi vazifalar ro‘yxati turadi: kim, nima, qachongacha va holati (**Ochiq**, **Muddat
+yaqin**, **Muddati o‘tdi**, **Bajarildi**). Bosh sahifadagi **Vazifalar nazorati** barcha suhbatlardagi
+ochiq va muddati o‘tgan vazifalarni bir joyda ko‘rsatadi (kompaniya egasi butun jamoanikini ko‘radi).
+
+- Tahlildagi muddat matni («Juma», «kelasi hafta boshi», «25-dekabr», «3 kun ichida») suhbat kuniga
+  nisbatan sanaga aylantiriladi. Tushunarsiz bo‘lsa («keyingi uchrashuvgacha») — muddatsiz qoladi; sanani
+  bosib qo‘lda qo‘yish mumkin.
+- Vazifa Telegram’ga yuborilganda xabar ostida raqamli tugmalar chiqadi: egasi bajarganda o‘z raqamini
+  bosadi, rahbar ekranida darhol **Bajarildi** bo‘ladi. Tugmani faqat shu vazifa yuborilgan odam bosa oladi.
+- Muddatga bir kun qolganda (Toshkent vaqti bilan soat 9:00 dan keyin) bot vazifa egasiga bir marta eslatadi.
+  Muddat o‘zgarsa — yangi muddat uchun yana eslatadi.
+
+## Vaqt belgisi va audio
+
+Tahlildagi har bir vazifa, qaror, savol va mijoz talabi yonida suhbatdagi vaqt turadi («▶ 00:06:12»). Uni
+bossangiz, yozuv aynan shu joydan ochiladi: alohida sahifada pleyer va transkript, hozir eshitilayotgan qator
+belgilanib boradi, istalgan qatorni bosib o‘sha joyga o‘tish mumkin. Natija ekranida — **Yozuvni eshitish**.
+
+- Suhbat bir necha qismdan iborat bo‘lsa (tanaffus, qayta ulanish), kerakli qism o‘zi tanlanadi va keyingisiga
+  o‘zi o‘tadi.
+- Brauzer yozgan webm faylni o‘rtasidan ochib bo‘lmaydi, shuning uchun birinchi eshitishda server uni ffmpeg
+  bilan qayta kodlamasdan izlanadigan nusxaga aylantiradi (`audio/.play/`). Yuklab olishda asl fayl beriladi.
+- Havolalar faqat tizimga kirgan va suhbatni ko‘ra oladigan odamda ishlaydi; mijozga yuborilgan KP’da audio yo‘q.
+
+## Suhbatga savol berish
+
+Natija ekranida **Suhbatga savol bering** maydoni bor: «Mijoz narx haqida nima dedi?», «Kim nimani va’da qildi?»
+kabi savol yozasiz, Claude faqat shu suhbat transkriptidan javob beradi va har bir dalil yonida vaqt turadi
+(«▶ 00:06:12»), bosilsa yozuv o‘sha joydan ochiladi. Suhbatda bunday gap bo‘lmagan bo‘lsa, shuni aytadi —
+o‘zidan qo‘shmaydi.
+
+- **Pro va Jamoa** tariflarida bor. Mini, Start va bepul hisobda maydon o‘rniga tarif haqida izoh chiqadi,
+  server ham savolni qabul qilmaydi (402). Mahalliy rejimda va administrator qo‘shgan cheklovsiz hisoblarda
+  ochiq.
+- Javobdagi vaqtlar transkriptdagi haqiqiy qatorlarga tekshiriladi; mos qatori yo‘q vaqt ro‘yxatga chiqmaydi.
+- Transkript so‘rovlar orasida keshda turadi, shuning uchun bitta suhbatga ketma-ket savollar arzon tushadi.
+  Savollar narxi suhbat narxi yonida alohida ko‘rinadi.
+- Oxirgi 30 ta savol-javob suhbat bilan birga saqlanadi va shu suhbatni ko‘ra oladigan hammaga ko‘rinadi.
+- Bir foydalanuvchi soatiga 30 tagacha savol bera oladi (`ASK_HOURLY_LIMIT`). Model — `SUHBAT_ASK_MODEL`
+  (berilmasa tahlil modeli).
+
 ## Ma’lumotlar qayerda
 
 Hammasi uy papkangizdagi **`Suhbat-AI`** papkasida (Sozlamalar oynasida to‘liq yo‘li ko‘rsatiladi):

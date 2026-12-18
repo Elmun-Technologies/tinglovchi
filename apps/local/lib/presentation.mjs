@@ -1,6 +1,7 @@
 // Tahlil natijasidan o'z-o'zidan ishlaydigan HTML prezentatsiya yasaydi (internet shart emas,
 // shrift fayl ichiga joylangan). Strelkalar bilan varaqlanadi, «PDF» har bir slaydni alohida sahifa qiladi.
 // Dizayn: och kulrang fon, katta yumaloq kartalar, kontur «pill»lar, qora/ko'k/sariq urg'ular.
+import { parseClock } from './playback.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,7 +89,13 @@ const byPriority = (a, b) => (PRI_ORDER[a.priority] ?? 3) - (PRI_ORDER[b.priorit
 
 const pri = (p) =>
   `<span class="pill pri pri-${esc(p)}">${esc(p)} · ${esc(PRIORITY_LABEL[p] || '')}</span>`;
-const time = (t) => (filled(t) ? `<span class="time">${esc(t)}</span>` : '');
+// Vaqt belgisi: data-t (soniya) bo'lsa, renderPresentation({ playHref }) uni yozuvga havola qiladi.
+const tAttr = (t) => {
+  const sec = parseClock(t);
+  return sec === null ? '' : ` data-t="${sec}"`;
+};
+const time = (t) => (filled(t) ? `<span class="time"${tAttr(t)}>${esc(t)}</span>` : '');
+const ts = (t) => (filled(t) ? ` · <i class="ts"${tAttr(t)}>${esc(t)}</i>` : '');
 const ARROW = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M8 6h10v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>`;
 const ARROW_R = `<svg viewBox="0 0 32 16" aria-hidden="true"><path d="M0 8h29M23 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
 
@@ -532,7 +539,7 @@ export function buildSlides(
     c.items
       .map(
         (r) =>
-          `<div class="req">${pri(r.priority)}<div><b>${esc(r.requirement)}</b><span>${esc(r.from)}${filled(r.details) ? ` · ${esc(r.details)}` : ''}${filled(r.time) ? ` · ${esc(r.time)}` : ''}</span></div></div>`,
+          `<div class="req">${pri(r.priority)}<div><b>${esc(r.requirement)}</b><span>${esc(r.from)}${filled(r.details) ? ` · ${esc(r.details)}` : ''}${ts(r.time)}</span></div></div>`,
       )
       .join(''),
   )}
@@ -565,7 +572,7 @@ export function buildSlides(
                     : `<span class="name-pill sm">${avatar(t.owner, i)}${esc(t.owner)}</span>`;
                 return `<div class="row task">
   <span class="no sm">${pad2(i + 1)}</span>
-  <div class="row-main"><b>${esc(t.title)}</b><span>${esc(KIND_LABEL[t.kind])}${filled(t.details) ? ` · ${esc(t.details)}` : ''}${filled(t.time) ? ` · ${esc(t.time)}` : ''}</span></div>
+  <div class="row-main"><b>${esc(t.title)}</b><span>${esc(KIND_LABEL[t.kind])}${filled(t.details) ? ` · ${esc(t.details)}` : ''}${ts(t.time)}</span></div>
   ${pri(t.priority)}
   ${who}
   <span class="pill soft due">${esc(t.deadline)}</span>
@@ -607,7 +614,7 @@ export function buildSlides(
           decisions
             .map(
               (d) =>
-                `<div class="req"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div><b>${esc(d.decision)}</b>${filled(d.time) ? `<span>${esc(d.time)}</span>` : ''}</div></div>`,
+                `<div class="req"><span class="pill st st-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span><div><b>${esc(d.decision)}</b>${filled(d.time) ? `<span>${ts(d.time).slice(3)}</span>` : ''}</div></div>`,
             )
             .join(''),
         )}</div>`
@@ -619,7 +626,7 @@ export function buildSlides(
           questions
             .map(
               (q) =>
-                `<div class="req"><span class="pill line">?</span><div><b>${esc(q.question)}</b><span>javob beradi: ${esc(filled(q.who_answers) || 'belgilanmagan')}${filled(q.time) ? ` · ${esc(q.time)}` : ''}</span></div></div>`,
+                `<div class="req"><span class="pill line">?</span><div><b>${esc(q.question)}</b><span>javob beradi: ${esc(filled(q.who_answers) || 'belgilanmagan')}${ts(q.time)}</span></div></div>`,
             )
             .join(''),
         )}</div>`
@@ -784,6 +791,7 @@ hr{border:0;border-top:1.5px solid var(--line);margin:0}
 .muted{color:var(--muted)}
 .no{font-weight:300;font-size:64px;letter-spacing:-.04em;line-height:1}
 .no.big{font-size:110px}.no.giant{font-size:230px;font-weight:300;line-height:.8}.no.sm{font-size:32px;color:#B5A7A1;min-width:54px}
+i.ts{font-style:normal}a.play{color:inherit;text-decoration:none;border-bottom:1px dashed currentColor}a.play:hover{color:#9B1B30}@media print{a.play{border:0}}
 .time{font-size:16px;color:#AB9D97;margin-left:10px;font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fitbox{min-height:0;overflow:hidden;flex:1}
 .fit{width:100%}
@@ -1077,8 +1085,18 @@ const SCRIPT = `
 export const LAYOUT_VERSION = 2;
 export const LAYOUT_MARK = `<meta name="suhbat-layout" content="${LAYOUT_VERSION}">`;
 
+/** data-t belgili vaqtlarni yozuvni shu joydan ochadigan havolaga aylantiradi. */
+export function linkTimes(html, playHref) {
+  return html.replace(
+    /<(span|i) class="(time|ts)" data-t="(\d+)">([^<]*)<\/\1>/g,
+    (_, _tag, cls, sec, label) =>
+      `<a class="${cls} play" href="${esc(playHref)}?t=${sec}" target="_blank" rel="noopener" title="Yozuvni shu joydan eshitish">▶ ${label}</a>`,
+  );
+}
+
 export function renderPresentation(analysis, meeting, options = {}) {
-  const slides = buildSlides(analysis, meeting, options);
+  let slides = buildSlides(analysis, meeting, options);
+  if (options.playHref) slides = slides.map((s) => linkTimes(s, options.playHref));
   const fullLink = options.fullHref
     ? `<a href="${esc(options.fullHref)}" title="Barcha bo‘limlar">To‘liq versiya</a>`
     : '';

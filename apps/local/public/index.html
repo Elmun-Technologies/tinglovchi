@@ -184,10 +184,47 @@
                 Vazifalarni Telegram’ga yuborish
               </button>
             </div>
+            <div id="ready-tasks" class="ready-tasks" hidden>
+              <div class="card-head">
+                <h3>Vazifalar</h3>
+                <span id="ready-tasks-sum" class="muted"></span>
+              </div>
+              <div id="ready-tasks-list" class="task-list"></div>
+              <p class="hint">
+                Belgini bu yerda yoki Telegram’da vazifa egasi qo‘yadi. Muddatni o‘zgartirish uchun
+                sanani bosing.
+              </p>
+            </div>
+            <div id="ready-ask" class="ready-ask" hidden>
+              <div class="card-head">
+                <h3>Suhbatga savol bering</h3>
+              </div>
+              <form id="ask-form" class="ask-form" autocomplete="off">
+                <input
+                  id="ask-input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Masalan: Mijoz narx haqida nima dedi?"
+                  aria-label="Suhbat bo‘yicha savol"
+                />
+                <button id="ask-btn" class="pill dark" type="submit">So‘rash</button>
+              </form>
+              <p id="ask-locked" class="ask-locked" hidden>
+                Suhbatga savol berish Pro va Jamoa tariflarida bor. Tarifni «Tarif va limit»
+                sahifasida o‘zgartirasiz.
+              </p>
+              <p id="ask-error" class="ask-error" role="alert" hidden></p>
+              <div id="ask-list" class="ask-list" aria-live="polite"></div>
+              <p class="hint">
+                Javob faqat shu suhbat yozuvidan olinadi. Vaqtni bossangiz, yozuv o‘sha joydan
+                ochiladi.
+              </p>
+            </div>
             <div class="links">
               <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq tahlil</a>
               <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
               <a id="lnk-tr" href="#" target="_blank" rel="noopener">Transkript</a>
+              <a id="lnk-play" href="#" target="_blank" rel="noopener">Yozuvni eshitish</a>
             </div>
             <button id="btn-new" class="link" type="button">Yangi suhbat</button>
           </section>
@@ -204,6 +241,32 @@
             </div>
           </section>
         </main>
+
+        <!-- Uchrashuv oldidan eslatma: shu mijoz bilan nima kelishilgan, kim nima va'da qilgan, nima ochiq -->
+        <section id="brief-box" class="history brief-box" aria-labelledby="brief-title" hidden>
+          <div class="board-head">
+            <h2 id="brief-title" class="section-title">Uchrashuvga tayyorlanish</h2>
+            <label class="brief-pick">
+              <span class="sr-only">Mijoz</span>
+              <select id="brief-client"></select>
+            </label>
+          </div>
+          <p id="brief-hint" class="brief-hint">
+            Mijozni tanlang: oldingi suhbatlarda nima kelishilgani, kim nima va’da qilgani va nima
+            ochiq qolgani bir joyda chiqadi.
+          </p>
+          <div id="brief-body" class="brief-body" hidden></div>
+        </section>
+
+        <!-- Vazifalar nazorati: barcha suhbatlardagi ochiq va muddati o'tgan vazifalar -->
+        <section id="task-board" class="history task-board" aria-labelledby="board-title" hidden>
+          <div class="board-head">
+            <h2 id="board-title" class="section-title">Vazifalar nazorati</h2>
+            <div id="board-counts" class="task-counts"></div>
+          </div>
+          <div id="board-list" class="task-list boxed"></div>
+          <button id="board-more" class="link" type="button" hidden></button>
+        </section>
 
         <!-- Suhbatlar ro'yxati -->
         <section id="history" class="history" aria-labelledby="history-title">
@@ -443,6 +506,23 @@
             placeholder="Masalan: Sardor (menejer), Dilnoza (dizayner)"
           />
         </label>
+        <div id="tg-link" class="tg-link" hidden>
+          <h4>Telegram bot</h4>
+          <p class="hint left" id="tg-link-status">
+            Botga ovozli xabar yoki suhbat yozuvini yuborsangiz, tahlil qilib qisqa xulosa va
+            vazifalarni o‘sha yerga qaytaradi.
+          </p>
+          <div class="tg-link-actions">
+            <a id="tg-link-open" class="pill outline" href="#" target="_blank" rel="noopener" hidden
+              >Telegram’ni ulash</a
+            >
+            <button type="button" class="pill outline" id="tg-unlink" hidden>Uzish</button>
+          </div>
+          <label id="tg-weekly" class="tg-weekly" hidden>
+            <input type="checkbox" id="tg-weekly-on" />
+            <span id="tg-weekly-text">Haftalik hisobot</span>
+          </label>
+        </div>
         <p id="profile-err" class="login-err" role="alert" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="pill outline" id="profile-cancel">Yopish</button>
@@ -553,5 +633,9 @@
 
     <script src="app.js" type="module"></script>
     <script src="telegram.js" type="module"></script>
+    <script src="tasks.js" type="module"></script>
+    <script src="brief.js" type="module"></script>
+    <script src="ask.js" type="module"></script>
+    <script src="tglink.js" type="module"></script>
   </body>
 </html>
