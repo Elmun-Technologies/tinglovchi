@@ -195,6 +195,27 @@
                 sanani bosing.
               </p>
             </div>
+            <div id="ready-ask" class="ready-ask" hidden>
+              <div class="card-head">
+                <h3>Suhbatga savol bering</h3>
+              </div>
+              <form id="ask-form" class="ask-form" autocomplete="off">
+                <input
+                  id="ask-input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Masalan: Mijoz narx haqida nima dedi?"
+                  aria-label="Suhbat bo‘yicha savol"
+                />
+                <button id="ask-btn" class="pill dark" type="submit">So‘rash</button>
+              </form>
+              <p id="ask-error" class="ask-error" role="alert" hidden></p>
+              <div id="ask-list" class="ask-list" aria-live="polite"></div>
+              <p class="hint">
+                Javob faqat shu suhbat yozuvidan olinadi. Vaqtni bossangiz, yozuv o‘sha joydan
+                ochiladi.
+              </p>
+            </div>
             <div class="links">
               <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq tahlil</a>
               <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
@@ -576,5 +597,6 @@
     <script src="app.js" type="module"></script>
     <script src="telegram.js" type="module"></script>
     <script src="tasks.js" type="module"></script>
+    <script src="ask.js" type="module"></script>
   </body>
 </html>

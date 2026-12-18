@@ -71,6 +71,7 @@ const {
   normalizeUsername,
 } = await import('./lib/telegram.mjs');
 const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
+const { askMeeting, cleanQuestion } = await import('./lib/ask.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -454,6 +455,7 @@ function publicMeeting(m) {
     error: m.error,
     counts: m.counts || null,
     cost: m.cost || null,
+    askCost: m.askCost || null,
     shared: Boolean(m.share?.token),
     segments: m.segments.length,
     audio: m.segments
@@ -1134,6 +1136,9 @@ async function api(req, res, url) {
     });
     if (!canAccess(req.user, meeting)) throw new HttpError(404, 'Suhbat topilmadi');
     const action = parts[3];
+    // Savol berish suhbatni o'zgartirmaydi: ko'ra oladigan har kim so'ray oladi. Claude javobi uzoq davom
+    // etishi mumkin, shuning uchun suhbat navbatidan (withMeetingLock) tashqarida bajariladi.
+    if (action === 'ask') return handleAsk(req, res, meeting);
     if (m !== 'GET' && !canManage(req.user, meeting))
       throw new HttpError(403, 'Bu suhbatni faqat muallifi yoki kompaniya egasi o‘zgartiradi');
     if (!action && m === 'GET') return send(res, 200, { meeting: publicMeeting(meeting) });
@@ -1274,6 +1279,82 @@ async function handleTelegramWebhook(req, res) {
 // Bir foydalanuvchi soatiga ko'pi bilan shuncha odamga yuboradi (botni spam uchun ishlatmaslik).
 const TG_HOURLY = envInt('TELEGRAM_HOURLY_LIMIT', 100);
 const tgSent = new Map();
+// ---- Suhbatga savol berish
+const ASK_HOURLY = Math.max(1, Number(process.env.ASK_HOURLY_LIMIT || 30) || 30);
+const ASK_HISTORY = 30;
+const askWindow = new Map(); // username -> {start, count}
+function askAllow(username) {
+  const now = Date.now();
+  const w = askWindow.get(username);
+  const cur = w && now - w.start < 3600_000 ? w : { start: now, count: 0 };
+  if (cur.count >= ASK_HOURLY) return false;
+  cur.count++;
+  askWindow.set(username, cur);
+  return true;
+}
+
+/** GET — oldingi savollar; POST {question} — Claude transkriptdan vaqt belgilari bilan javob beradi. */
+async function handleAsk(req, res, meeting) {
+  if (req.method === 'GET') return send(res, 200, { asks: meeting.asks || [] });
+  if (req.method !== 'POST') throw new HttpError(405, 'Ruxsat etilmagan usul');
+  if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+  const body = await readJson(req);
+  let question;
+  try {
+    question = cleanQuestion(body.question);
+  } catch (err) {
+    throw new HttpError(err.status || 400, err.message);
+  }
+  if (!askAllow(req.user.username))
+    throw new HttpError(429, 'Bir soatda juda ko‘p savol berildi. Birozdan keyin urinib ko‘ring');
+  const transcript = await fsp
+    .readFile(meetingFile(meeting.id, 'transcript.txt'), 'utf8')
+    .catch(() => '');
+  let result;
+  try {
+    result = await askMeeting({
+      question,
+      transcript,
+      meeting,
+      settings: readSettings(),
+      demo: DEMO,
+    });
+  } catch (err) {
+    if (err.status) throw new HttpError(err.status, err.message);
+    console.error(`[${meeting.id}] savolga javob olinmadi:`, err);
+    throw new HttpError(502, 'Javob olinmadi. Birozdan keyin qayta urinib ko‘ring');
+  }
+  const entry = {
+    id: crypto.randomBytes(6).toString('hex'),
+    question,
+    answer: result.answer,
+    cites: result.cites,
+    by: req.user.username,
+    at: new Date().toISOString(),
+  };
+  await withMeetingLock(meeting.id, async () => {
+    const fresh = await loadMeeting(meeting.id);
+    fresh.asks = [...(fresh.asks || []), entry].slice(-ASK_HISTORY);
+    if (result.usage)
+      fresh.askCost = {
+        usd:
+          fresh.askCost?.usd === null || result.usd === null
+            ? null
+            : (fresh.askCost?.usd || 0) + result.usd,
+        inputTokens:
+          (fresh.askCost?.inputTokens || 0) +
+          (Number(result.usage.input_tokens) || 0) +
+          (Number(result.usage.cache_read_input_tokens) || 0) +
+          (Number(result.usage.cache_creation_input_tokens) || 0),
+        outputTokens:
+          (fresh.askCost?.outputTokens || 0) + (Number(result.usage.output_tokens) || 0),
+        count: (fresh.askCost?.count || 0) + 1,
+      };
+    await saveMeeting(fresh);
+  });
+  return send(res, 200, { ask: entry });
+}
+
 function tgAllow(username, n) {
   const now = Date.now();
   const w = tgSent.get(username);

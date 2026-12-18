@@ -2107,3 +2107,89 @@ a.task-play {
 a.task-play:hover {
   color: var(--anor);
 }
+
+/* ---- Suhbatga savol berish */
+.ready-ask {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: left;
+}
+.ready-ask h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ready-ask .hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.ask-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.ask-form input:focus {
+  outline: 2px solid var(--oltin);
+  outline-offset: 1px;
+}
+.ask-error {
+  margin: 8px 0 0;
+  color: var(--anor-deep);
+  font-size: 13px;
+}
+.ask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.ask-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.ask-q {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.ask-a {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.ask-cites {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--kul);
+}
+.ask-cites li {
+  margin-top: 4px;
+}
+a.ask-time {
+  color: var(--anor-deep);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+  white-space: nowrap;
+}
+a.ask-time:hover {
+  color: var(--anor);
+}
+@media (max-width: 520px) {
+  .ask-form {
+    flex-direction: column;
+  }
+}
