@@ -180,6 +180,9 @@
                 >Qisqa xulosa · 5 slayd</a
               >
               <button id="btn-kp" class="pill outline" type="button">Mijozga KP</button>
+              <button id="btn-tg" class="pill outline" type="button" hidden>
+                Vazifalarni Telegram’ga yuborish
+              </button>
             </div>
             <div class="links">
               <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq tahlil</a>
@@ -529,6 +532,26 @@
       </form>
     </dialog>
 
+    <!-- Vazifalarni ishtirokchilarga Telegram orqali yuborish (telegram.js) -->
+    <dialog id="tg" class="wide">
+      <form id="tg-form">
+        <span class="eyebrow">Telegram</span>
+        <h3>Vazifalarni ishtirokchilarga yuborish</h3>
+        <p class="hint left">
+          Har bir odamning Telegram username’ini yozing va «Yuborish»ni bosing: unga faqat o‘z
+          vazifalari ketadi. Odam <span id="tg-bot">bot</span>ni hali ochmagan bo‘lsa, unga
+          beriladigan shaxsiy havola chiqadi — u Start bosishi bilan vazifalar yetadi.
+        </p>
+        <div id="tg-list"></div>
+        <p id="tg-err" class="login-err" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="pill outline" id="tg-close">Yopish</button>
+          <button type="submit" class="pill dark" id="tg-send">Yuborish</button>
+        </div>
+      </form>
+    </dialog>
+
     <script src="app.js" type="module"></script>
+    <script src="telegram.js" type="module"></script>
   </body>
 </html>

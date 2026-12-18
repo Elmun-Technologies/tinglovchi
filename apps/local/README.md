@@ -96,6 +96,19 @@ Terminaldan: `npm run local` (loyiha ildizidan) yoki `cd apps/local && npm insta
   qaytadan qilinmaydi (ortiqcha pul sarflanmaydi).
 - Mikrofon uzilsa (quloqchin chiqarilsa) — dastur boshqa mikrofonga o‘zi o‘tadi yoki ogohlantiradi.
 
+## Vazifalarni Telegram’ga yuborish
+
+Tahlil tayyor bo‘lgach, **Vazifalarni Telegram’ga yuborish** tugmasi har bir ishtirokchiga faqat o‘z vazifalarini
+yuboradi (bot orqali, ro‘yxat ko‘rinishida). Tugma serverda `TELEGRAM_BOT_TOKEN` berilganda chiqadi; mijoz hech
+qanday kalit kiritmaydi.
+
+- Telegram boti odamga birinchi bo‘lib yoza olmaydi. Odam botni oldin ochgan bo‘lsa — xabar darhol yetadi.
+  Ochmagan bo‘lsa — shu odam uchun shaxsiy havola chiqadi: uni odamga yuborasiz, u **Start** bosishi bilan
+  vazifalari yetadi va keyingi safar to‘g‘ridan-to‘g‘ri boradi. Username’i yo‘q odamga ham havola ishlaydi.
+- Havola 14 kun amal qiladi va bir marta ishlatiladi. Odam `/stop` bilan xabarlarni o‘chira oladi.
+- Server rejimida bot webhook orqali ishlaydi (`<SUHBAT_PUBLIC_URL>/api/telegram/webhook`, ishga tushganda
+  avtomatik o‘rnatiladi), lokal rejimda — o‘zi so‘rab turadi (getUpdates).
+
 ## Ma’lumotlar qayerda
 
 Hammasi uy papkangizdagi **`Suhbat-AI`** papkasida (Sozlamalar oynasida to‘liq yo‘li ko‘rsatiladi):
