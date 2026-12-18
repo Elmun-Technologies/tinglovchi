@@ -125,6 +125,22 @@ to‘liq natija havolasi keladi. Suhbat saytdagi ro‘yxatda ham «Telegram’da
   `/stop` bilan uzish mumkin. Ulanmagan chatdan kelgan audio qabul qilinmaydi.
 - Server yozuv tahlil qilinayotganda qayta ishga tushsa ham, natija tayyor bo‘lgach chatga yuboriladi.
 
+## Haftalik rahbar hisoboti
+
+Har dushanba soat 9:00 da (Toshkent vaqti) kompaniya egasining Telegram’iga qisqa hisobot keladi:
+oxirgi 7 kunda nechta suhbat bo‘lgani, nechta vazifa ochiq va nechtasi **kechikkan**, kim nechta ochiq
+vazifani ushlab turibdi, shu hafta nechta vazifa bajarilgani va shu hafta **kelishilgan** yangi qarorlar.
+Pastida vazifalar nazoratini ochadigan havola bor.
+
+- Hisobot Telegram hisobi ulangan kompaniya egasiga (mahalliy rejimda — administratorga) boradi. Jamoa
+  a’zolariga yuborilmaydi.
+- Saqlangan tahlillar va vazifa holatlaridan yig‘iladi, Claude chaqirilmaydi — qo‘shimcha xarajat yo‘q.
+  Aytadigan narsa bo‘lmasa (suhbat ham, ochiq vazifa ham yo‘q) xabar yuborilmaydi.
+- Profil oynasidagi **Haftalik hisobot** belgisi yoki botdagi `/hisobot_off` va `/hisobot_on` bilan
+  o‘chirib-yoqiladi. `/hisobot` — hisobotni hozir olish.
+- Kun va soat `WEEKLY_REPORT_DAY` (0 — yakshanba … 6 — shanba) va `WEEKLY_REPORT_HOUR` bilan o‘zgartiriladi;
+  `WEEKLY_REPORT=0` — butunlay o‘chiq. Bir kunda ikki marta yuborilmaydi, server qayta ishga tushsa ham.
+
 ## Uchrashuv oldidan eslatma
 
 Bosh sahifadagi **Uchrashuvga tayyorlanish** blokida mijozni tanlaysiz va shu mijoz bilan oldingi barcha

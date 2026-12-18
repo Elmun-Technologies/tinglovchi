@@ -2,8 +2,13 @@
 // audio fayl shu hisobda tahlil qilinadi, xulosa va vazifalar Telegram'ga qaytadi.
 const $ = (id) => document.getElementById(id);
 
-async function call(path, method = 'GET') {
-  const res = await fetch(path, { method, signal: AbortSignal.timeout(20_000) });
+async function call(path, method = 'GET', json) {
+  const res = await fetch(path, {
+    method,
+    headers: json ? { 'Content-Type': 'application/json' } : undefined,
+    body: json ? JSON.stringify(json) : undefined,
+    signal: AbortSignal.timeout(20_000),
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Xato ${res.status}`);
   return data;
@@ -13,6 +18,9 @@ const box = $('tg-link');
 const status = $('tg-link-status');
 const open = $('tg-link-open');
 const unlink = $('tg-unlink');
+const weekly = $('tg-weekly');
+const weeklyOn = $('tg-weekly-on');
+const DAYS = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
 const INTRO =
   'Botga ovozli xabar yoki suhbat yozuvini yuborsangiz, tahlil qilib qisqa xulosa va vazifalarni o‘sha yerga qaytaradi.';
 let poll = null;
@@ -22,9 +30,19 @@ function stopPoll() {
   poll = null;
 }
 
+// Haftalik rahbar hisoboti (faqat kompaniya egasi va hisob ulangan bo'lsa).
+function showWeekly(state) {
+  weekly.hidden = !(state.linked && state.weekly);
+  if (weekly.hidden) return;
+  weeklyOn.checked = state.weekly.on;
+  $('tg-weekly-text').textContent =
+    `Har ${DAYS[state.weekly.day]} soat ${state.weekly.hour}:00 da haftalik hisobot: ochiq va kechikkan vazifalar, yangi kelishuvlar.`;
+}
+
 function show(state) {
   box.hidden = !state.enabled;
   if (!state.enabled) return;
+  showWeekly(state);
   if (state.linked) {
     stopPoll();
     status.textContent = `Ulangan${state.linked.name ? `: ${state.linked.name}` : ''}. ${INTRO}`;
@@ -72,6 +90,18 @@ unlink.addEventListener('click', async () => {
     status.textContent = err.message;
   } finally {
     unlink.disabled = false;
+  }
+});
+
+weeklyOn.addEventListener('change', async () => {
+  weeklyOn.disabled = true;
+  try {
+    showWeekly(await call('/api/telegram/link', 'PUT', { weekly: weeklyOn.checked }));
+  } catch (err) {
+    weeklyOn.checked = !weeklyOn.checked;
+    status.textContent = err.message;
+  } finally {
+    weeklyOn.disabled = false;
   }
 });
 

@@ -284,10 +284,13 @@ export function createTelegram({
     recipients: [],
     accounts: {},
     links: [],
+    // Haftalik hisobot: sent — hisob → oxirgi yuborilgan mahalliy sana; off — o'chirganlar.
+    weekly: { sent: {}, off: {} },
   });
   let db = empty();
   try {
     db = { ...empty(), ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+    db.weekly = { sent: {}, off: {}, ...db.weekly };
   } catch {
     db = empty();
   }
@@ -380,6 +383,29 @@ export function createTelegram({
   function accountChat(username) {
     const e = Object.entries(db.accounts).find(([, a]) => a.username === username);
     return e ? { chatId: Number(e[0]), name: e[1].name || '', at: e[1].at } : null;
+  }
+  /** Hisobga ulangan barcha chatlar (haftalik hisobot uchun), hisob bo'yicha bittadan. */
+  function linkedAccounts() {
+    const seen = new Set();
+    const out = [];
+    for (const [chatId, a] of Object.entries(db.accounts)) {
+      if (!a.username || seen.has(a.username)) continue;
+      seen.add(a.username);
+      out.push({ chatId: Number(chatId), username: a.username, name: a.name || '' });
+    }
+    return out;
+  }
+  const weeklyOf = (username) => ({
+    on: !db.weekly.off[username],
+    lastSent: db.weekly.sent[username] || null,
+  });
+  /** Haftalik hisobot sozlamasi: { on } — yoqish/o'chirish, { sent } — yuborilgan sana. */
+  async function setWeekly(username, { on, sent } = {}) {
+    if (on === true) delete db.weekly.off[username];
+    if (on === false) db.weekly.off[username] = true;
+    if (sent) db.weekly.sent[username] = sent;
+    await save();
+    return weeklyOf(username);
   }
   async function unlinkAccount(username) {
     for (const [chatId, a] of Object.entries(db.accounts))
@@ -726,6 +752,9 @@ export function createTelegram({
     linkAccount,
     accountOf,
     accountChat,
+    linkedAccounts,
+    weeklyOf,
+    setWeekly,
     unlinkAccount,
     downloadFile,
     /** Bog'langan chatga xabar. 403 (bot to'xtatilgan) — chat ro'yxatlardan o'chadi. */

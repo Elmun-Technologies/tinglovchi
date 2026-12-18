@@ -74,6 +74,9 @@ const {
 } = await import('./lib/telegram.mjs');
 const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
 const { askMeeting, cleanQuestion } = await import('./lib/ask.mjs');
+const { weeklyConfig, weeklyDue, buildWeekly, weeklyHasNews, formatWeekly } =
+  await import('./lib/weekly.mjs');
+const WEEKLY = weeklyConfig();
 const { clientKey, clientHash, listClients, findClient, buildBrief, formatBrief } =
   await import('./lib/brief.mjs');
 
@@ -1145,6 +1148,9 @@ async function api(req, res, url) {
   }
   if (parts[1] === 'billing') return handleBilling(req, res, parts);
   if (parts[1] === 'tasks' && parts.length === 2 && m === 'GET') return handleTaskBoard(req, res);
+  if (parts[1] === 'weekly' && parts.length === 2 && m === 'GET') {
+    return send(res, 200, { report: buildWeekly(await clientEntries(req.user)) });
+  }
   if (parts[1] === 'clients' && parts.length === 2 && m === 'GET') {
     return send(res, 200, { clients: listClients(await clientEntries(req.user)) });
   }
@@ -1575,7 +1581,7 @@ async function briefFor(user, query, entries = null) {
   return buildBrief(entries.filter((e) => clientKey(e.analysis.client) === client.key));
 }
 
-const TG_COMMANDS = ['/eslatma'];
+const TG_COMMANDS = ['/eslatma', '/hisobot', '/hisobot_off', '/hisobot_on'];
 
 /** Botdagi buyruqlar (faqat ulangan hisobdan). */
 async function onTelegramCommand({ username, command, args, reply }) {
@@ -1587,6 +1593,73 @@ async function onTelegramCommand({ username, command, args, reply }) {
     );
   }
   if (command === '/eslatma') return telegramBrief(user, args, reply);
+  if (command.startsWith('/hisobot')) return telegramWeekly(user, command, reply);
+}
+
+// ---------------------------------------------------------------- Haftalik rahbar hisoboti
+/** Hisobotni oladiganlar: administrator, lokal foydalanuvchi va kompaniya egasi (a'zo emas). */
+function managerUser(username) {
+  const u = telegramUser(username);
+  if (!u) return null;
+  if (u.admin || !users) return u;
+  return users.get(username)?.role === 'member' ? null : u;
+}
+
+function companyName(user) {
+  if (users && !user.admin) return users.org(orgIdOf(user.username))?.name || '';
+  return readSettings().companyName || '';
+}
+
+async function weeklyText(user, now = Date.now()) {
+  const report = buildWeekly(await clientEntries(user), { now });
+  return {
+    report,
+    text: formatWeekly(report, { url: `${PUBLIC_URL || appUrl}/`, company: companyName(user) }),
+  };
+}
+
+const DAYS = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+async function telegramWeekly(user, command, reply) {
+  if (!managerUser(user.username))
+    return reply(
+      'Haftalik hisobot kompaniya egasi uchun. Vazifalaringizni saytda ko‘rishingiz mumkin.',
+    );
+  const when = `har ${DAYS[WEEKLY.day]} soat ${WEEKLY.hour}:00 da`;
+  if (command === '/hisobot_off') {
+    await telegram.setWeekly(user.username, { on: false });
+    return reply(`Haftalik hisobot o‘chirildi. Qayta yoqish: /hisobot_on`);
+  }
+  if (command === '/hisobot_on') {
+    await telegram.setWeekly(user.username, { on: true });
+    return reply(`Haftalik hisobot yoqildi: ${when} shu yerga keladi. Hozir olish: /hisobot`);
+  }
+  if (command === '/hisobot') return reply((await weeklyText(user)).text);
+}
+
+/** Belgilangan kun va soatda ulangan rahbarlarga hisobot (har hisobga haftasiga bir marta). */
+async function sendWeeklyReports(now = Date.now()) {
+  if (!telegram || !WEEKLY.enabled) return 0;
+  let sent = 0;
+  for (const acc of telegram.linkedAccounts()) {
+    const st = telegram.weeklyOf(acc.username);
+    if (!st.on) continue;
+    const due = weeklyDue(st.lastSent, WEEKLY, now);
+    if (!due) continue;
+    const user = managerUser(acc.username);
+    if (!user) continue;
+    const { report, text } = await weeklyText(user, now);
+    if (weeklyHasNews(report)) {
+      try {
+        await telegram.sendTo(acc.chatId, text);
+        sent++;
+      } catch (err) {
+        console.warn(`  Haftalik hisobot yetmadi: ${err.message}`);
+        if (err.code !== 403) continue; // keyingi tekshiruvda qayta urinamiz
+      }
+    }
+    await telegram.setWeekly(acc.username, { sent: due });
+  }
+  return sent;
 }
 
 async function telegramBrief(user, query, reply) {
@@ -1634,18 +1707,33 @@ function telegramUser(username) {
   return u ? { username, name: u.name || '', admin: false } : null;
 }
 
+function telegramLinkState(username) {
+  const chat = telegram ? telegram.accountChat(username) : null;
+  return {
+    enabled: Boolean(telegram),
+    bot: telegram?.botUsername || '',
+    linked: chat ? { name: chat.name, at: chat.at } : null,
+    weekly:
+      telegram && WEEKLY.enabled && managerUser(username)
+        ? { on: telegram.weeklyOf(username).on, day: WEEKLY.day, hour: WEEKLY.hour }
+        : null,
+  };
+}
+
 /** «Telegram’ni ulash»: GET — holat, POST — bir martalik havola, DELETE — uzish. */
 async function handleTelegramLink(req, res) {
   const username = req.user.username;
   if (req.method === 'GET') {
-    const chat = telegram ? telegram.accountChat(username) : null;
-    return send(res, 200, {
-      enabled: Boolean(telegram),
-      bot: telegram?.botUsername || '',
-      linked: chat ? { name: chat.name, at: chat.at } : null,
-    });
+    return send(res, 200, telegramLinkState(username));
   }
   if (!telegram) throw new HttpError(404, 'Telegram bot yoqilmagan');
+  if (req.method === 'PUT') {
+    const body = await readJson(req);
+    if (typeof body.weekly !== 'boolean') throw new HttpError(400, 'weekly: true yoki false');
+    if (!managerUser(username)) throw new HttpError(403, 'Haftalik hisobot kompaniya egasi uchun');
+    await telegram.setWeekly(username, { on: body.weekly });
+    return send(res, 200, telegramLinkState(username));
+  }
   if (req.method === 'POST') {
     try {
       return send(res, 200, await telegram.linkAccount(username));
@@ -2110,6 +2198,19 @@ if (TELEGRAM_CONFIG) {
       sendTaskReminders().catch((err) => console.warn(`  Eslatmalar xatosi: ${err.message}`));
     setTimeout(tick, Math.min(30_000, REMIND_MINUTES * 60_000)).unref();
     setInterval(tick, REMIND_MINUTES * 60_000).unref();
+  }
+  // Haftalik rahbar hisoboti: WEEKLY.checkMs da bir tekshiriladi, yuborish kuni va soatini o'zi biladi.
+  if (WEEKLY.enabled) {
+    let running = false; // oldingi tekshiruv tugamaguncha yangisi boshlanmaydi (ikki marta yubormaslik)
+    const tick = () => {
+      if (running) return;
+      running = true;
+      sendWeeklyReports()
+        .catch((err) => console.warn(`  Haftalik hisobot xatosi: ${err.message}`))
+        .finally(() => (running = false));
+    };
+    setTimeout(tick, Math.min(30_000, WEEKLY.checkMs)).unref();
+    setInterval(tick, WEEKLY.checkMs).unref();
   }
 }
 server.listen(PORT, HOST, () => {

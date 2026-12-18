@@ -2209,6 +2209,22 @@ a.ask-time:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
+dialog .tg-weekly {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+dialog .tg-weekly input {
+  display: inline-block;
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--anor);
+}
 
 /* ================================================================ Uchrashuv oldidan eslatma */
 .brief-box {

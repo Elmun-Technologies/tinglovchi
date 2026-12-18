@@ -286,7 +286,12 @@ describe('server: botga audio', () => {
 
   test('ulash → ovozli xabar → xulosa va vazifalar botga; tugma ishlaydi', async () => {
     let st = await (await fetch(`${BASE}/api/telegram/link`)).json();
-    assert.deepEqual(st, { enabled: true, bot: 'tinglovchibot', linked: null });
+    assert.deepEqual(st, {
+      enabled: true,
+      bot: 'tinglovchibot',
+      linked: null,
+      weekly: { on: true, day: 1, hour: 9 },
+    });
     const { link } = await (await json('POST', '/api/telegram/link')).json();
     const token = link.match(/start=(acc_[\w-]+)$/)[1];
 
