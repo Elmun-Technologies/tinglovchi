@@ -110,6 +110,36 @@ qanday kalit kiritmaydi.
 - Server rejimida bot webhook orqali ishlaydi (`<SUHBAT_PUBLIC_URL>/api/telegram/webhook`, ishga tushganda
   avtomatik o‘rnatiladi), lokal rejimda — o‘zi so‘rab turadi (getUpdates).
 
+## Telegram botga audio
+
+Xuddi shu bot orqali yozuvni saytga kirmasdan tahlil qilish mumkin: **Profil → Telegram’ni ulash** havolasini
+ochib **Start** bosasiz, chat hisobingizga ulanadi. Shundan keyin botga ovozli xabar yoki diktofon yozuvini
+(mp3, m4a, ogg, wav va h.k.) yuborsangiz, u hisobingizda oddiy suhbat bo‘lib tahlil qilinadi va tayyor
+bo‘lgach shu chatga qisqa xulosa, qarorlar va vazifalar ro‘yxati («bajarildi» tugmalari bilan) hamda saytdagi
+to‘liq natija havolasi keladi. Suhbat saytdagi ro‘yxatda ham «Telegram’dan» belgisi bilan chiqadi.
+
+- Telegram Bot API cheklovi: bot 20 MB gacha faylni yuklab oladi. Kattaroq yozuv saytda yuklanadi.
+- Tarif limiti va daqiqalar saytdagidek hisoblanadi. Bir hisobdan soatiga 10 tagacha yozuv
+  (`TELEGRAM_AUDIO_HOURLY_LIMIT`).
+- Ulash havolasi 30 daqiqa amal qiladi va bir marta ishlatiladi. Hisobni Profil’da **Uzish** yoki botda
+  `/stop` bilan uzish mumkin. Ulanmagan chatdan kelgan audio qabul qilinmaydi.
+- Server yozuv tahlil qilinayotganda qayta ishga tushsa ham, natija tayyor bo‘lgach chatga yuboriladi.
+
+## Uchrashuv oldidan eslatma
+
+Bosh sahifadagi **Uchrashuvga tayyorlanish** blokida mijozni tanlaysiz va shu mijoz bilan oldingi barcha
+suhbatlardan yig‘ilgan eslatma chiqadi: oxirgi uchrashuv qachon bo‘lgani va uning qisqa xulosasi,
+**kelishilgan** qarorlar, **kim nima va’da qilgan** (bajarilmagan vazifalar va yuborishlar, kechikkani
+birinchi) va **ochiq qolgan** savollar hamda kelishilmagan takliflar. Har bir band yonida qaysi suhbatdan
+olingani ko‘rsatiladi.
+
+- Mijozlar tahlildagi mijoz nomi bo‘yicha guruhlanadi: katta-kichik harf, qo‘shtirnoq va yuridik shakl
+  (MChJ, OOO, LLC va h.k.) farq qilmaydi. Nomi aniqlanmagan suhbatlar ro‘yxatga kirmaydi.
+- Eslatma saqlangan tahlillardan yig‘iladi, Claude qayta chaqirilmaydi — qo‘shimcha xarajat yo‘q.
+- Har kim faqat o‘zi ko‘ra oladigan suhbatlar bo‘yicha eslatma oladi (kompaniya egasi — butun jamoanikini).
+- Telegram’da (hisob ulangan chatda): `/eslatma Namuna Savdo` — shu mijoz bo‘yicha eslatma; nomsiz
+  `/eslatma` — oxirgi mijozlar tugma bilan chiqadi. Xabar ostidagi havola saytda shu mijozni ochadi.
+
 ## Vazifa holatini kuzatish
 
 Natija ekranida suhbatdagi vazifalar ro‘yxati turadi: kim, nima, qachongacha va holati (**Ochiq**, **Muddat
