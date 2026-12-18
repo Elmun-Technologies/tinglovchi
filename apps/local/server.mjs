@@ -67,11 +67,18 @@ const {
   tasksByOwner,
   formatTasks,
   taskKeyboard,
+  formatDigest,
   esc,
   normalizeUsername,
+  TelegramError,
 } = await import('./lib/telegram.mjs');
 const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
 const { askMeeting, cleanQuestion } = await import('./lib/ask.mjs');
+const { weeklyConfig, weeklyDue, buildWeekly, weeklyHasNews, formatWeekly } =
+  await import('./lib/weekly.mjs');
+const WEEKLY = weeklyConfig();
+const { clientKey, clientHash, listClients, findClient, buildBrief, formatBrief } =
+  await import('./lib/brief.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -691,36 +698,61 @@ async function handleUpload(req, res, url) {
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
   const durationClaim = Math.max(0, Math.min(Number(url.searchParams.get('durationMs')) || 0, 1e9));
-  const limit = await maxDurationMs(req.user.username);
-  // Brauzer aytgan davomiylik bo'yicha tez rad etish; haqiqiy tekshiruv fayl saqlangandan keyin (ffprobe).
+  const meeting = await ingestAudio({
+    user: req.user,
+    name,
+    ext,
+    durationClaim,
+    source: 'upload',
+    fill: async (destPath) => {
+      const dest = fs.createWriteStream(destPath);
+      let bytes = 0;
+      try {
+        for await (const c of req) {
+          bytes += c.length;
+          if (bytes > MAX_UPLOAD_BYTES)
+            throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
+          if (!dest.write(c)) await new Promise((r) => dest.once('drain', r));
+        }
+        await new Promise((resolve, reject) => dest.end((err) => (err ? reject(err) : resolve())));
+      } catch (err) {
+        dest.destroy();
+        throw err;
+      }
+      return bytes;
+    },
+  });
+  send(res, 200, { meeting: publicMeeting(meeting) });
+}
+
+/**
+ * Tayyor audio fayldan suhbat (saytga yuklash yoki Telegram bot): limit tekshiruvi, faylni saqlash (fill),
+ * davomiylikni o'lchash, hisobdan yechish va tahlilni boshlash. extra — suhbatga qo'shimcha maydonlar.
+ */
+async function ingestAudio({ user, name, ext, durationClaim = 0, source, fill, extra = {} }) {
+  const limit = await maxDurationMs(user.username);
+  // Aytilgan davomiylik bo'yicha tez rad etish; haqiqiy tekshiruv fayl saqlangandan keyin (ffprobe).
   if (limit && durationClaim > limit)
     throw new HttpError(
       413,
       `Hisobingizda ${Math.round(limit / 60_000)} daqiqa bor — fayl undan uzun bo‘lmasin.`,
     );
-  const meeting = await withUserLock(req.user.username, async () => {
-    await assertQuota(req.user);
+  const meeting = await withUserLock(user.username, async () => {
+    await assertQuota(user);
     return createMeeting({
-      owner: req.user.username,
-      org: orgIdOf(req.user.username),
-      source: 'upload',
+      owner: user.username,
+      org: orgIdOf(user.username),
+      source,
       status: 'processing',
-      note: name.slice(0, 200),
+      note: String(name || '').slice(0, 200),
       stage: 'Fayl saqlanmoqda',
     });
   });
   const file = `seg-001.${ext}`;
-  const dest = fs.createWriteStream(meetingFile(meeting.id, `audio/${file}`));
-  let bytes = 0;
+  let bytes;
   try {
-    for await (const c of req) {
-      bytes += c.length;
-      if (bytes > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Fayl juda katta (2 GB dan oshmasin)');
-      if (!dest.write(c)) await new Promise((r) => dest.once('drain', r));
-    }
-    await new Promise((resolve, reject) => dest.end((err) => (err ? reject(err) : resolve())));
+    bytes = await fill(meetingFile(meeting.id, `audio/${file}`));
   } catch (err) {
-    dest.destroy();
     await deleteMeeting(meeting.id);
     throw err;
   }
@@ -728,8 +760,8 @@ async function handleUpload(req, res, url) {
   const measured = await probeDurationMs(meetingFile(meeting.id, `audio/${file}`));
   // Tekshiruv va hisobdan yechish bitta qulf ichida, joriy qoldiqqa qarab: bir vaqtda yuklangan
   // fayllar eski qoldiq bilan o'tib ketmasin.
-  await withUserLock(req.user.username, async () => {
-    const left = await maxDurationMs(req.user.username, meeting.id);
+  await withUserLock(user.username, async () => {
+    const left = await maxDurationMs(user.username, meeting.id);
     const tooLong = left && measured && measured > left + 60_000; // 1 daqiqa zaxira (sarlavha xatoligi)
     const unknown = left && !measured && !durationClaim;
     if (tooLong || unknown) {
@@ -742,7 +774,7 @@ async function handleUpload(req, res, url) {
       );
     }
     if (!measured && left)
-      console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi brauzerdan olindi');
+      console.warn('  ffprobe topilmadi: yuklangan fayl davomiyligi aytilgan raqamdan olindi');
     const durationMs = measured || durationClaim;
     meeting.segments.push({
       index: 1,
@@ -754,11 +786,12 @@ async function handleUpload(req, res, url) {
       stt: 'pending',
     });
     meeting.durationMs = durationMs;
+    Object.assign(meeting, extra);
     await charge(meeting);
     await saveMeeting(meeting);
   });
   processMeeting(meeting.id);
-  send(res, 200, { meeting: publicMeeting(meeting) });
+  return meeting;
 }
 
 function requireAdmin(req) {
@@ -1094,6 +1127,8 @@ async function api(req, res, url) {
     return send(res, 200, { orgs: users.listOrgs() });
   }
   if (parts[1] === 'org') return handleOrg(req, res, parts, url);
+  if (parts[1] === 'telegram' && parts[2] === 'link' && parts.length === 3)
+    return handleTelegramLink(req, res);
   if (parts[1] === 'me' && m === 'POST') {
     // Xodim/mijoz o'z profilini (kompaniya va jamoa — tahlil uchun) o'zgartiradi.
     if (req.user.admin || !users)
@@ -1113,6 +1148,17 @@ async function api(req, res, url) {
   }
   if (parts[1] === 'billing') return handleBilling(req, res, parts);
   if (parts[1] === 'tasks' && parts.length === 2 && m === 'GET') return handleTaskBoard(req, res);
+  if (parts[1] === 'weekly' && parts.length === 2 && m === 'GET') {
+    return send(res, 200, { report: buildWeekly(await clientEntries(req.user)) });
+  }
+  if (parts[1] === 'clients' && parts.length === 2 && m === 'GET') {
+    return send(res, 200, { clients: listClients(await clientEntries(req.user)) });
+  }
+  if (parts[1] === 'brief' && parts.length === 2 && m === 'GET') {
+    const brief = await briefFor(req.user, url.searchParams.get('client') || '');
+    if (!brief) throw new HttpError(404, 'Bu mijoz bilan tahlil qilingan suhbat topilmadi');
+    return send(res, 200, { brief });
+  }
   if (parts[1] === 'telegram' && parts.length === 2 && m === 'GET')
     return send(res, 200, { enabled: Boolean(telegram), bot: telegram?.botUsername || '' });
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
@@ -1521,6 +1567,272 @@ async function handleTaskBoard(req, res) {
   return send(res, 200, { counts, tasks: open });
 }
 
+// ---------------------------------------------------------------- Uchrashuv oldidan eslatma
+/** Foydalanuvchi ko'ra oladigan tayyor suhbatlar tahlili bilan (mijozlar bo'yicha guruhlash uchun). */
+async function clientEntries(user) {
+  const out = [];
+  for (const m of await listMeetings()) {
+    if (m.status !== 'ready' || !canAccess(user, m)) continue;
+    const analysis = await readAnalysis(m.id);
+    if (analysis) out.push({ meeting: m, analysis });
+  }
+  return out;
+}
+
+/** Mijoz (kalit, nom yoki uning bir qismi) bo'yicha eslatma; topilmasa — null. */
+async function briefFor(user, query, entries = null) {
+  entries ||= await clientEntries(user);
+  const client = findClient(listClients(entries), query);
+  if (!client) return null;
+  return buildBrief(entries.filter((e) => clientKey(e.analysis.client) === client.key));
+}
+
+const TG_COMMANDS = ['/eslatma', '/hisobot', '/hisobot_off', '/hisobot_on'];
+
+/** Botdagi buyruqlar (faqat ulangan hisobdan). */
+async function onTelegramCommand({ username, command, args, reply }) {
+  const user = telegramUser(username);
+  if (!user) {
+    await telegram.unlinkAccount(username);
+    return reply(
+      'Bu chat ulangan hisob topilmadi. Saytda «Profil» → «Telegram’ni ulash» orqali qayta ulang.',
+    );
+  }
+  if (command === '/eslatma') return telegramBrief(user, args, reply);
+  if (command.startsWith('/hisobot')) return telegramWeekly(user, command, reply);
+}
+
+// ---------------------------------------------------------------- Haftalik rahbar hisoboti
+/** Hisobotni oladiganlar: administrator, lokal foydalanuvchi va kompaniya egasi (a'zo emas). */
+function managerUser(username) {
+  const u = telegramUser(username);
+  if (!u) return null;
+  if (u.admin || !users) return u;
+  return users.get(username)?.role === 'member' ? null : u;
+}
+
+function companyName(user) {
+  if (users && !user.admin) return users.org(orgIdOf(user.username))?.name || '';
+  return readSettings().companyName || '';
+}
+
+async function weeklyText(user, now = Date.now()) {
+  const report = buildWeekly(await clientEntries(user), { now });
+  return {
+    report,
+    text: formatWeekly(report, { url: `${PUBLIC_URL || appUrl}/`, company: companyName(user) }),
+  };
+}
+
+const DAYS = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+async function telegramWeekly(user, command, reply) {
+  if (!managerUser(user.username))
+    return reply(
+      'Haftalik hisobot kompaniya egasi uchun. Vazifalaringizni saytda ko‘rishingiz mumkin.',
+    );
+  const when = `har ${DAYS[WEEKLY.day]} soat ${WEEKLY.hour}:00 da`;
+  if (command === '/hisobot_off') {
+    await telegram.setWeekly(user.username, { on: false });
+    return reply(`Haftalik hisobot o‘chirildi. Qayta yoqish: /hisobot_on`);
+  }
+  if (command === '/hisobot_on') {
+    await telegram.setWeekly(user.username, { on: true });
+    return reply(`Haftalik hisobot yoqildi: ${when} shu yerga keladi. Hozir olish: /hisobot`);
+  }
+  if (command === '/hisobot') return reply((await weeklyText(user)).text);
+}
+
+/** Belgilangan kun va soatda ulangan rahbarlarga hisobot (har hisobga haftasiga bir marta). */
+async function sendWeeklyReports(now = Date.now()) {
+  if (!telegram || !WEEKLY.enabled) return 0;
+  let sent = 0;
+  for (const acc of telegram.linkedAccounts()) {
+    const st = telegram.weeklyOf(acc.username);
+    if (!st.on) continue;
+    const due = weeklyDue(st.lastSent, WEEKLY, now);
+    if (!due) continue;
+    const user = managerUser(acc.username);
+    if (!user) continue;
+    const { report, text } = await weeklyText(user, now);
+    if (weeklyHasNews(report)) {
+      try {
+        await telegram.sendTo(acc.chatId, text);
+        sent++;
+      } catch (err) {
+        console.warn(`  Haftalik hisobot yetmadi: ${err.message}`);
+        if (err.code !== 403) continue; // keyingi tekshiruvda qayta urinamiz
+      }
+    }
+    await telegram.setWeekly(acc.username, { sent: due });
+  }
+  return sent;
+}
+
+async function telegramBrief(user, query, reply) {
+  const entries = await clientEntries(user);
+  const clients = listClients(entries);
+  if (!clients.length)
+    return reply(
+      'Hali mijoz nomi aniqlangan suhbat yo‘q. Mijoz bilan suhbatni yozib oling yoki yuboring — keyingi uchrashuv oldidan shu yerda eslatma tayyor bo‘ladi.',
+    );
+  const hash = query.match(/^#([a-f0-9]{8})$/)?.[1];
+  const client = hash
+    ? clients.find((c) => clientHash(c.key) === hash)
+    : query
+      ? findClient(clients, query)
+      : null;
+  if (!client) {
+    const keyboard = clients.slice(0, 8).map((c) => [
+      {
+        text: `${c.name.slice(0, 40)} · ${c.meetings} ta`,
+        callback_data: `cmd:/eslatma #${clientHash(c.key)}`,
+      },
+    ]);
+    return reply(
+      query && !hash
+        ? `«${esc(query.slice(0, 80))}» nomli mijoz topilmadi. Ro‘yxatdan tanlang:`
+        : 'Qaysi mijoz bilan uchrashasiz?',
+      { inline_keyboard: keyboard },
+    );
+  }
+  const brief = buildBrief(entries.filter((e) => clientKey(e.analysis.client) === client.key));
+  const url = `${PUBLIC_URL || appUrl}/?eslatma=${encodeURIComponent(client.key)}`;
+  return reply(formatBrief(brief, { url }));
+}
+
+// ---------------------------------------------------------------- Telegram botga audio
+const TG_AUDIO_HOURLY = Math.max(1, Number(process.env.TELEGRAM_AUDIO_HOURLY_LIMIT) || 10);
+const tgAudio = new Map(); // username -> { start, count }
+
+/** Botga ulangan hisob → server foydalanuvchisi (hisob o'chirilgan bo'lsa — null). */
+function telegramUser(username) {
+  if (!username) return null;
+  if (!auth) return username === LOCAL_USER.username ? LOCAL_USER : null;
+  if (username === ADMIN_USER) return { username, name: '', admin: true };
+  const u = users?.get(username);
+  return u ? { username, name: u.name || '', admin: false } : null;
+}
+
+function telegramLinkState(username) {
+  const chat = telegram ? telegram.accountChat(username) : null;
+  return {
+    enabled: Boolean(telegram),
+    bot: telegram?.botUsername || '',
+    linked: chat ? { name: chat.name, at: chat.at } : null,
+    weekly:
+      telegram && WEEKLY.enabled && managerUser(username)
+        ? { on: telegram.weeklyOf(username).on, day: WEEKLY.day, hour: WEEKLY.hour }
+        : null,
+  };
+}
+
+/** «Telegram’ni ulash»: GET — holat, POST — bir martalik havola, DELETE — uzish. */
+async function handleTelegramLink(req, res) {
+  const username = req.user.username;
+  if (req.method === 'GET') {
+    return send(res, 200, telegramLinkState(username));
+  }
+  if (!telegram) throw new HttpError(404, 'Telegram bot yoqilmagan');
+  if (req.method === 'PUT') {
+    const body = await readJson(req);
+    if (typeof body.weekly !== 'boolean') throw new HttpError(400, 'weekly: true yoki false');
+    if (!managerUser(username)) throw new HttpError(403, 'Haftalik hisobot kompaniya egasi uchun');
+    await telegram.setWeekly(username, { on: body.weekly });
+    return send(res, 200, telegramLinkState(username));
+  }
+  if (req.method === 'POST') {
+    try {
+      return send(res, 200, await telegram.linkAccount(username));
+    } catch (err) {
+      if (err instanceof TelegramError) throw new HttpError(503, err.message);
+      throw err;
+    }
+  }
+  if (req.method === 'DELETE') {
+    await telegram.unlinkAccount(username);
+    return send(res, 200, { linked: null });
+  }
+  throw new HttpError(405, 'Ruxsat etilmagan usul');
+}
+
+/** Botga yuborilgan ovozli xabar/audio: suhbat yaratiladi, natija tayyor bo'lgach shu chatga qaytadi. */
+async function onTelegramAudio({ chatId, username, media, reply }) {
+  const user = telegramUser(username);
+  if (!user) {
+    await telegram.unlinkAccount(username);
+    return reply(
+      'Bu chat ulangan hisob topilmadi. Saytda «Profil» → «Telegram’ni ulash» orqali qayta ulang.',
+    );
+  }
+  const now = Date.now();
+  const w = tgAudio.get(username);
+  const cur = w && now - w.start < 3600_000 ? w : { start: now, count: 0 };
+  if (cur.count >= TG_AUDIO_HOURLY)
+    return reply('Bir soatda juda ko‘p yozuv yuborildi. Birozdan keyin urinib ko‘ring.');
+  cur.count++;
+  tgAudio.set(username, cur);
+  let meeting;
+  try {
+    meeting = await ingestAudio({
+      user,
+      name: media.name,
+      ext: media.ext,
+      durationClaim: media.durationMs,
+      source: 'telegram',
+      extra: { notifyChat: chatId },
+      fill: (dest) =>
+        telegram.downloadFile(media.fileId, dest).catch((err) => {
+          if (err instanceof TelegramError && err.code === 413)
+            throw new HttpError(
+              413,
+              'Telegram bot orqali 20 MB gacha fayl qabul qilinadi. Kattaroq yozuvni saytda yuklang.',
+            );
+          throw err;
+        }),
+    });
+  } catch (err) {
+    if (err instanceof HttpError || err instanceof TelegramError) return reply(esc(err.message));
+    throw err;
+  }
+  await reply(
+    'Qabul qilindi ✓ Tahlil qilinmoqda. Tayyor bo‘lishi bilan xulosa va vazifalarni shu yerga yuboraman.',
+  );
+  notifyTelegramWhenReady(meeting.id);
+}
+
+/** Tahlil tugagach (server qayta ishga tushgan bo'lsa ham) natijani botga yozuv yuborgan chatga yuboradi. */
+function notifyTelegramWhenReady(meetingId) {
+  (async () => {
+    await whenIdle(meetingId);
+    if (!telegram) return;
+    const m = await loadMeeting(meetingId).catch(() => null);
+    if (!m?.notifyChat) return;
+    if (m.status === 'processing') return; // boshqa ishlov hali davom etmoqda — o'sha tugaganda
+    const chatId = m.notifyChat;
+    let text;
+    let markup = null;
+    if (m.status === 'ready') {
+      const analysis = (await readAnalysis(m.id)) || {};
+      const tasks = listTasks(m, analysis);
+      text = formatDigest({
+        title: m.title,
+        createdAt: m.createdAt,
+        analysis,
+        tasks,
+        url: `${PUBLIC_URL || appUrl}/m/${m.id}/presentation.html`,
+      });
+      markup = taskKeyboard(m.id, tasks, new Set(tasks.filter((t) => t.done).map((t) => t.id)));
+    } else
+      text = `Yozuvni tahlil qilib bo‘lmadi: ${esc(m.error || 'noma’lum xato')}\nSaytda suhbatni ochib qayta urinib ko‘rishingiz mumkin.`;
+    await withMeetingLock(m.id, async () => {
+      const fresh = await loadMeeting(m.id);
+      delete fresh.notifyChat;
+      await saveMeeting(fresh);
+    });
+    await telegram.sendTo(chatId, text, markup);
+  })().catch((err) => console.warn(`  Telegram: natija yuborilmadi (${err.message})`));
+}
+
 /** Telegram'dagi «bajarildi» tugmasi: faqat shu vazifalar yuborilgan chat belgilay oladi. */
 async function onTaskToggle({ meetingId, taskId, chatId }) {
   if (!isValidMeetingId(meetingId)) return { ok: false };
@@ -1529,7 +1841,12 @@ async function onTaskToggle({ meetingId, taskId, chatId }) {
   const analysis = await readAnalysis(meetingId);
   const task = listTasks(meeting, analysis).find((t) => t.id === taskId);
   if (!task) return { ok: false, error: 'Vazifa suhbatdan olib tashlangan' };
-  if (!telegram.isRecipient(meetingId, task.ownerKey, chatId))
+  // Vazifa egasi (unga yuborilgan) yoki botga yozuvni yuborgan, suhbatni boshqara oladigan hisob.
+  const account = telegramUser(telegram.accountOf(chatId));
+  if (
+    !telegram.isRecipient(meetingId, task.ownerKey, chatId) &&
+    !(account && canManage(account, meeting))
+  )
     return { ok: false, error: 'Bu vazifa sizga yuborilmagan' };
   return withMeetingLock(meetingId, async () => {
     const fresh = await loadMeeting(meetingId);
@@ -1804,8 +2121,10 @@ function openBrowser(target) {
 }
 
 // Oldingi ishga tushirishdan qolgan holatlarni tiklash.
+const telegramNotifyLater = []; // natijasi botga hali yuborilmagan suhbatlar (bot ishga tushgach)
 async function recover() {
   for (const meeting of await listMeetings()) {
+    if (meeting.notifyChat) telegramNotifyLater.push(meeting.id);
     if (meeting.status === 'recording') {
       // Yozuv paytida dastur yoki kompyuter o'chib qolgan — saqlangan audio yo'qolmaydi.
       meeting.status = 'interrupted';
@@ -1864,9 +2183,15 @@ if (TELEGRAM_CONFIG) {
   telegram = createTelegram({
     dataDir: DATA_DIR,
     config: TELEGRAM_CONFIG,
-    hooks: { onTaskToggle },
+    hooks: {
+      onTaskToggle,
+      onAudio: onTelegramAudio,
+      onCommand: onTelegramCommand,
+      commands: TG_COMMANDS,
+    },
   });
   const bot = await telegram.init();
+  for (const id of telegramNotifyLater.splice(0)) notifyTelegramWhenReady(id);
   if (SERVER_MODE)
     telegram
       .setWebhook(`${PUBLIC_URL}/api/telegram/webhook`)
@@ -1879,6 +2204,19 @@ if (TELEGRAM_CONFIG) {
       sendTaskReminders().catch((err) => console.warn(`  Eslatmalar xatosi: ${err.message}`));
     setTimeout(tick, Math.min(30_000, REMIND_MINUTES * 60_000)).unref();
     setInterval(tick, REMIND_MINUTES * 60_000).unref();
+  }
+  // Haftalik rahbar hisoboti: WEEKLY.checkMs da bir tekshiriladi, yuborish kuni va soatini o'zi biladi.
+  if (WEEKLY.enabled) {
+    let running = false; // oldingi tekshiruv tugamaguncha yangisi boshlanmaydi (ikki marta yubormaslik)
+    const tick = () => {
+      if (running) return;
+      running = true;
+      sendWeeklyReports()
+        .catch((err) => console.warn(`  Haftalik hisobot xatosi: ${err.message}`))
+        .finally(() => (running = false));
+    };
+    setTimeout(tick, Math.min(30_000, WEEKLY.checkMs)).unref();
+    setInterval(tick, WEEKLY.checkMs).unref();
   }
 }
 server.listen(PORT, HOST, () => {
