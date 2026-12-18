@@ -1293,10 +1293,16 @@ function askAllow(username) {
   return true;
 }
 
+// Savol berish tarif bo'yicha: Pro va Jamoa (mahalliy rejim va administrator — cheklovsiz).
+const ASK_LOCKED = 'Suhbatga savol berish Pro va Jamoa tariflarida bor';
+const canAsk = (user) => (users && !user.admin ? Boolean(users.features(user.username).ask) : true);
+
 /** GET — oldingi savollar; POST {question} — Claude transkriptdan vaqt belgilari bilan javob beradi. */
 async function handleAsk(req, res, meeting) {
-  if (req.method === 'GET') return send(res, 200, { asks: meeting.asks || [] });
+  const allowed = canAsk(req.user);
+  if (req.method === 'GET') return send(res, 200, { asks: meeting.asks || [], allowed });
   if (req.method !== 'POST') throw new HttpError(405, 'Ruxsat etilmagan usul');
+  if (!allowed) throw new HttpError(402, ASK_LOCKED);
   if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
   const body = await readJson(req);
   let question;
