@@ -1051,6 +1051,7 @@ const PLAN_POINTS = (p, days) => {
     p.seats > 1 ? `${p.seats} kishilik jamoa, umumiy limit` : '1 kishi',
     'Qisqa xulosa (5 slayd) va mijozga KP',
   ];
+  if (f.ask) out.push('Suhbatga savol berish: javob yozuvdagi vaqti bilan');
   if (f.analytics) out.push('Jamoa analitikasi: kim qancha, ochiq ishlar');
   if (f.kpBranding) out.push('KP’da «tinglovchi» yozuvi chiqmaydi');
   return out;
