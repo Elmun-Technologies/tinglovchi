@@ -59,7 +59,8 @@ const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
 const { loadPlans, PLAN_DAYS, UNLIMITED_FEATURES } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
-const { probeDurationMs } = await import('./lib/media.mjs');
+const { probeDurationMs, remuxSeekable } = await import('./lib/media.mjs');
+const { playableSegments, parseRange } = await import('./lib/playback.mjs');
 const {
   telegramConfig,
   createTelegram,
@@ -1178,6 +1179,20 @@ async function meetingAction(req, res, url, meeting, action) {
     }
     if (action === 'telegram') return handleTelegramSend(req, res, meeting);
     if (action === 'tasks') return handleMeetingTasks(req, res, url, meeting);
+    if (action === 'audio' && m === 'GET') {
+      const segments = playableSegments(meeting).map((s) => ({
+        ...s,
+        url: `/m/${meeting.id}/audio/${encodeURIComponent(s.file)}`,
+      }));
+      return send(res, 200, {
+        id: meeting.id,
+        title: meeting.title || '',
+        createdAt: meeting.createdAt,
+        durationMs: meeting.durationMs || null,
+        hasTranscript: meeting.status === 'ready',
+        segments,
+      });
+    }
     if (action === 'share') {
       if (m === 'POST') {
         if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
@@ -1484,19 +1499,60 @@ async function sendTaskReminders(now = Date.now()) {
   return sent;
 }
 
-async function serveFile(res, file, { download } = {}) {
+async function serveFile(res, file, { download, range } = {}) {
   const stat = await fsp.stat(file).catch(() => null);
   if (!stat || !stat.isFile()) throw new HttpError(404, 'Topilmadi');
   const type = STATIC_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': type,
-    'Content-Length': stat.size,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     ...(type.startsWith('text/html') ? { 'Content-Security-Policy': cspFor(file) } : {}),
     ...(download ? { 'Content-Disposition': `attachment; filename="${download}"` } : {}),
-  });
+  };
+  // Audio pleyer yozuvning o'rtasiga o'tishi uchun Range (206) kerak.
+  const isMedia = type.startsWith('audio/') || type.startsWith('video/');
+  if (isMedia) headers['Accept-Ranges'] = 'bytes';
+  const r = isMedia ? parseRange(range, stat.size) : null;
+  if (r === 'invalid') {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+    return res.end();
+  }
+  if (r) {
+    res.writeHead(206, {
+      ...headers,
+      'Content-Length': r.end - r.start + 1,
+      'Content-Range': `bytes ${r.start}-${r.end}/${stat.size}`,
+    });
+    return fs.createReadStream(file, { start: r.start, end: r.end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stat.size });
   fs.createReadStream(file).pipe(res);
+}
+
+// Eshitish uchun izlanadigan nusxa (audio/.play/<fayl>): bir marta yasaladi, asl fayl o'zgarsa yangilanadi.
+const remuxing = new Map();
+async function playableFile(meetingId, seg) {
+  const src = meetingFile(meetingId, `audio/${seg.file}`);
+  if (!/\.(webm|ogg)$/i.test(seg.file) || !seg.closed) return src;
+  const dst = meetingFile(meetingId, `audio/.play/${seg.file}`);
+  const [a, b] = await Promise.all([
+    fsp.stat(src).catch(() => null),
+    fsp.stat(dst).catch(() => null),
+  ]);
+  if (!a) return src;
+  if (b && b.mtimeMs >= a.mtimeMs) return dst;
+  const key = dst;
+  if (!remuxing.has(key))
+    remuxing.set(
+      key,
+      fsp
+        .mkdir(path.dirname(dst), { recursive: true })
+        .then(() => remuxSeekable(src, dst))
+        .catch(() => false)
+        .finally(() => remuxing.delete(key)),
+    );
+  return (await remuxing.get(key)) ? dst : src;
 }
 
 const MEETING_FILES = new Set([
@@ -1559,6 +1615,13 @@ async function route(req, res) {
   }
   // /m/<id>/<fayl>
   const mm = url.pathname.match(/^\/m\/([^/]+)\/([^/]+)$/);
+  // /m/<id>/play?t=<soniya> — yozuvni kerakli joydan eshitish sahifasi (transkript bilan).
+  if (mm && mm[2] === 'play') {
+    if (!isValidMeetingId(mm[1])) throw new HttpError(404, 'Topilmadi');
+    const meeting = await loadMeeting(mm[1]).catch(() => null);
+    if (!meeting || !canAccess(req.user, meeting)) throw new HttpError(404, 'Topilmadi');
+    return serveFile(res, path.join(PUBLIC_DIR, 'play.html'));
+  }
   if (mm) {
     if (!isValidMeetingId(mm[1]) || !(MEETING_FILES.has(mm[2]) || mm[2] === 'kp.html'))
       throw new HttpError(404, 'Topilmadi');
@@ -1580,13 +1643,12 @@ async function route(req, res) {
         const d = docSettingsFor(owned);
         return sendHtml(
           res,
-          renderPresentation(
-            analysis,
-            owned,
-            full
+          renderPresentation(analysis, owned, {
+            ...(full
               ? {}
-              : { short: true, sections: d.sections || DEFAULT_SECTIONS, fullHref: '?full=1' },
-          ),
+              : { short: true, sections: d.sections || DEFAULT_SECTIONS, fullHref: '?full=1' }),
+            ...(playableSegments(owned).length ? { playHref: `/m/${owned.id}/play` } : {}),
+          }),
         );
       }
     }
@@ -1604,12 +1666,13 @@ async function route(req, res) {
     if (!meeting || !canAccess(req.user, meeting)) throw new HttpError(404, 'Topilmadi');
     const seg = meeting.segments.find((s) => s.file === am[2]);
     if (!seg) throw new HttpError(404, 'Topilmadi');
-    return serveFile(
-      res,
-      meetingFile(am[1], `audio/${seg.file}`),
-      url.searchParams.has('download') ? { download: `${am[1]}-${seg.file}` } : {},
-    );
+    if (url.searchParams.has('download'))
+      return serveFile(res, meetingFile(am[1], `audio/${seg.file}`), {
+        download: `${am[1]}-${seg.file}`,
+      });
+    return serveFile(res, await playableFile(am[1], seg), { range: req.headers.range });
   }
+
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
   const file = path.join(PUBLIC_DIR, path.normalize(rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new HttpError(404, 'Topilmadi');

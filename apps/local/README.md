@@ -124,6 +124,18 @@ ochiq va muddati o‘tgan vazifalarni bir joyda ko‘rsatadi (kompaniya egasi bu
 - Muddatga bir kun qolganda (Toshkent vaqti bilan soat 9:00 dan keyin) bot vazifa egasiga bir marta eslatadi.
   Muddat o‘zgarsa — yangi muddat uchun yana eslatadi.
 
+## Vaqt belgisi va audio
+
+Tahlildagi har bir vazifa, qaror, savol va mijoz talabi yonida suhbatdagi vaqt turadi («▶ 00:06:12»). Uni
+bossangiz, yozuv aynan shu joydan ochiladi: alohida sahifada pleyer va transkript, hozir eshitilayotgan qator
+belgilanib boradi, istalgan qatorni bosib o‘sha joyga o‘tish mumkin. Natija ekranida — **Yozuvni eshitish**.
+
+- Suhbat bir necha qismdan iborat bo‘lsa (tanaffus, qayta ulanish), kerakli qism o‘zi tanlanadi va keyingisiga
+  o‘zi o‘tadi.
+- Brauzer yozgan webm faylni o‘rtasidan ochib bo‘lmaydi, shuning uchun birinchi eshitishda server uni ffmpeg
+  bilan qayta kodlamasdan izlanadigan nusxaga aylantiradi (`audio/.play/`). Yuklab olishda asl fayl beriladi.
+- Havolalar faqat tizimga kirgan va suhbatni ko‘ra oladigan odamda ishlaydi; mijozga yuborilgan KP’da audio yo‘q.
+
 ## Ma’lumotlar qayerda
 
 Hammasi uy papkangizdagi **`Suhbat-AI`** papkasida (Sozlamalar oynasida to‘liq yo‘li ko‘rsatiladi):

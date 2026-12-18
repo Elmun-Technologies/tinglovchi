@@ -42,8 +42,29 @@ function dueText(t) {
   return label;
 }
 
+const parseClock = (t) => {
+  const m = String(t || '').match(/^(?:(\d{1,2}):)?(\d{1,3}):(\d{2})$/);
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+};
+// Vazifa suhbatning qaysi joyida aytilgan — o'sha joydan yozuvni ochadigan havola.
+function playLink(id, time) {
+  const sec = parseClock(time);
+  if (!id || sec === null) return null;
+  return el(
+    'a',
+    {
+      className: 'task-play',
+      href: `/m/${encodeURIComponent(id)}/play?t=${sec}`,
+      target: '_blank',
+      rel: 'noopener',
+      title: 'Yozuvni shu joydan eshitish',
+    },
+    `▶ ${time}`,
+  );
+}
+
 /** Bitta vazifa qatori. onPatch(body) → yangilangan vazifa yoki xato. */
-function taskRow(t, { onPatch, meetingLink } = {}) {
+function taskRow(t, { onPatch, meetingLink, play } = {}) {
   const box = el('input', { type: 'checkbox', checked: t.done, disabled: !t.canEdit });
   box.setAttribute('aria-label', `${t.title} — bajarildi`);
   const badge = el('span', { className: `task-state ${t.state}` }, STATE[t.state] || '');
@@ -66,7 +87,15 @@ function taskRow(t, { onPatch, meetingLink } = {}) {
     { className: 'task-body' },
     el('span', { className: 'task-title' }, t.title),
     meta,
-    meetingLink || null,
+    meetingLink || play
+      ? el(
+          'small',
+          { className: 'task-links' },
+          meetingLink || null,
+          meetingLink && play ? ' · ' : null,
+          play || null,
+        )
+      : null,
   );
   const right = el('div', { className: 'task-right' }, badge, due);
   const row = el('div', { className: `task-row ${t.state}` }, box, body, right);
@@ -111,6 +140,8 @@ async function loadMeetingTasks() {
   if (!box || !id || $('view-ready').hidden) return;
   if (shownFor === id && box.dataset.loaded) return;
   shownFor = id;
+  const lp = $('lnk-play');
+  if (lp) lp.href = `/m/${encodeURIComponent(id)}/play`;
   box.dataset.loaded = '';
   box.hidden = true;
   try {
@@ -136,6 +167,7 @@ function render(id, data) {
       taskRow(
         { ...t, canEdit: data.canEdit },
         {
+          play: playLink(id, t.time),
           onPatch: async (body) => {
             const next = await call(`/api/meetings/${id}/tasks/${t.id}`, {
               method: 'PATCH',
@@ -181,6 +213,7 @@ async function loadBoard() {
   $('board-list').replaceChildren(
     ...shown.map((t) =>
       taskRow(t, {
+        play: playLink(t.meetingId, t.time),
         meetingLink: el(
           'a',
           {
