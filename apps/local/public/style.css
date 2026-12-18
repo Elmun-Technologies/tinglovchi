@@ -2193,3 +2193,19 @@ a.ask-time:hover {
     flex-direction: column;
   }
 }
+
+/* Profil → Telegram bot */
+.tg-link {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.1));
+}
+.tg-link h4 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.tg-link-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

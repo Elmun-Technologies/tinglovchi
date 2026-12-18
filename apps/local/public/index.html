@@ -486,6 +486,19 @@
             placeholder="Masalan: Sardor (menejer), Dilnoza (dizayner)"
           />
         </label>
+        <div id="tg-link" class="tg-link" hidden>
+          <h4>Telegram bot</h4>
+          <p class="hint left" id="tg-link-status">
+            Botga ovozli xabar yoki suhbat yozuvini yuborsangiz, tahlil qilib qisqa xulosa va
+            vazifalarni o‘sha yerga qaytaradi.
+          </p>
+          <div class="tg-link-actions">
+            <a id="tg-link-open" class="pill outline" href="#" target="_blank" rel="noopener" hidden
+              >Telegram’ni ulash</a
+            >
+            <button type="button" class="pill outline" id="tg-unlink" hidden>Uzish</button>
+          </div>
+        </div>
         <p id="profile-err" class="login-err" role="alert" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="pill outline" id="profile-cancel">Yopish</button>
@@ -598,5 +611,6 @@
     <script src="telegram.js" type="module"></script>
     <script src="tasks.js" type="module"></script>
     <script src="ask.js" type="module"></script>
+    <script src="tglink.js" type="module"></script>
   </body>
 </html>

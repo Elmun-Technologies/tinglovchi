@@ -846,7 +846,9 @@ function renderHistory() {
     item.className = 'item';
     const title = document.createElement('div');
     title.className = 'item-title';
-    title.textContent = m.title || (m.source === 'upload' ? m.note || 'Yuklangan fayl' : 'Suhbat');
+    title.textContent =
+      m.title ||
+      (m.source === 'upload' || m.source === 'telegram' ? m.note || 'Yuklangan fayl' : 'Suhbat');
     const tag = document.createElement('span');
     tag.className = `tag ${m.status}`;
     tag.textContent = m.live ? 'Yozilmoqda' : STATUS_LABEL[m.status] || m.status;
@@ -857,7 +859,8 @@ function renderHistory() {
       settings?.serverMode && m.owner !== settings.me?.username
         ? ` · ${m.ownerName || m.owner}`
         : '';
-    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${fmtCost(m.cost, m.askCost)}${who}`;
+    const via = m.source === 'telegram' ? ' · Telegram’dan' : '';
+    meta.textContent = `${fmtDate(m.createdAt)}${m.durationMs ? ' · ' + fmtDuration(m.durationMs) : ''}${via}${fmtCost(m.cost, m.askCost)}${who}`;
     const actions = document.createElement('div');
     actions.className = 'item-actions';
     const link = (label, href) => {
