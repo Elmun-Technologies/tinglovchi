@@ -85,6 +85,9 @@
           >Prezentatsiyani ochish</a
         >
         <button id="btn-kp" class="ghost" type="button">Mijozga KP tayyorlash</button>
+        <button id="btn-tg" class="ghost" type="button" hidden>
+          Vazifalarni Telegram’ga yuborish
+        </button>
         <div class="links">
           <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq prezentatsiya</a>
           <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
@@ -376,6 +379,25 @@
       </div>
     </dialog>
 
+    <!-- Vazifalarni ishtirokchilarga Telegram orqali yuborish (telegram.js) -->
+    <dialog id="tg" class="wide">
+      <form id="tg-form">
+        <h3>Vazifalarni Telegram’ga yuborish</h3>
+        <p class="hint left">
+          Har bir odamning Telegram username’ini yozing va «Yuborish»ni bosing: unga faqat o‘z
+          vazifalari ketadi. Odam <span id="tg-bot">bot</span>ni hali ochmagan bo‘lsa, unga
+          beriladigan shaxsiy havola chiqadi — u Start bosishi bilan vazifalar yetadi.
+        </p>
+        <div id="tg-list"></div>
+        <p id="tg-err" class="login-err" role="alert" hidden></p>
+        <div class="dialog-actions wrap">
+          <button type="button" class="ghost" id="tg-close">Yopish</button>
+          <button type="submit" class="primary small" id="tg-send">Yuborish</button>
+        </div>
+      </form>
+    </dialog>
+
     <script src="app.js" type="module"></script>
+    <script src="telegram.js" type="module"></script>
   </body>
 </html>

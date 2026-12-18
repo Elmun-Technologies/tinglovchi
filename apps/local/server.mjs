@@ -60,6 +60,8 @@ const { createUsers, UserError } = await import('./lib/users.mjs');
 const { loadPlans, PLAN_DAYS, UNLIMITED_FEATURES } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
 const { probeDurationMs } = await import('./lib/media.mjs');
+const { telegramConfig, createTelegram, tasksByOwner, formatTasks, normalizeUsername } =
+  await import('./lib/telegram.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -93,6 +95,9 @@ try {
 }
 const BILLING_CONFIG = billingConfig();
 let billing = null;
+// Vazifalarni Telegram orqali yuborish: bot tokeni faqat serverda (TELEGRAM_BOT_TOKEN). Berilmasa, tugma chiqmaydi.
+const TELEGRAM_CONFIG = telegramConfig();
+let telegram = null;
 // Lokal rejimda (shu kompyuterda) bitta foydalanuvchi bor va u hamma narsaga ega.
 const LOCAL_USER = { username: ADMIN_USER, name: '', admin: true };
 function fatal(msg) {
@@ -1086,6 +1091,8 @@ async function api(req, res, url) {
     return send(res, 200, { settings: publicSettings(req.user) });
   }
   if (parts[1] === 'billing') return handleBilling(req, res, parts);
+  if (parts[1] === 'telegram' && parts.length === 2 && m === 'GET')
+    return send(res, 200, { enabled: Boolean(telegram), bot: telegram?.botUsername || '' });
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
   if (parts[1] === 'meetings' && parts.length === 2 && m === 'POST') {
     const body = await readJson(req);
@@ -1150,6 +1157,7 @@ async function meetingAction(req, res, url, meeting, action) {
         return send(res, 200, await loadProposal(meeting));
       }
     }
+    if (action === 'telegram') return handleTelegramSend(req, res, meeting);
     if (action === 'share') {
       if (m === 'POST') {
         if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
@@ -1214,6 +1222,108 @@ async function meetingAction(req, res, url, meeting, action) {
   throw new HttpError(404, 'Topilmadi');
 }
 
+// ---------------------------------------------------------------- Vazifalarni Telegram'ga yuborish
+async function handleTelegramWebhook(req, res) {
+  if (!telegram.checkSecret(req.headers['x-telegram-bot-api-secret-token']))
+    return send(res, 401, { ok: false });
+  let update;
+  try {
+    update = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8'));
+  } catch {
+    return send(res, 200, { ok: true }); // buzuq yangilanishni Telegram qayta yubormasin
+  }
+  await telegram.handleUpdate(update).catch((err) => console.warn(`  Telegram: ${err.message}`));
+  return send(res, 200, { ok: true });
+}
+
+// Bir foydalanuvchi soatiga ko'pi bilan shuncha odamga yuboradi (botni spam uchun ishlatmaslik).
+const TG_HOURLY = envInt('TELEGRAM_HOURLY_LIMIT', 100);
+const tgSent = new Map();
+function tgAllow(username, n) {
+  const now = Date.now();
+  const w = tgSent.get(username);
+  const cur = w && now - w.start < 3600_000 ? w : { start: now, count: 0 };
+  if (cur.count + n > TG_HOURLY) return false;
+  cur.count += n;
+  tgSent.set(username, cur);
+  return true;
+}
+
+/** GET — kimga nechta vazifa va oldin kimga yuborilgan; POST {recipients:[{key, username}]} — yuborish. */
+async function handleTelegramSend(req, res, meeting) {
+  if (!telegram) throw new HttpError(404, 'Telegram orqali yuborish yoqilmagan');
+  if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+  const analysis = await readAnalysis(meeting.id);
+  if (!analysis) throw new HttpError(404, 'Tahlil topilmadi');
+  const groups = tasksByOwner(analysis);
+  const saved = meeting.telegram || {};
+  const view = () =>
+    groups.map((g) => {
+      const r = saved[g.key] || {};
+      let status = r.status || '';
+      let link = '';
+      if (status === 'waiting') {
+        const p = telegram.pendingFor(meeting.id, g.key);
+        if (p) link = p.link;
+        else status = telegram.deliveredFor(meeting.id, g.key) ? 'sent' : 'expired';
+      }
+      return {
+        key: g.key,
+        owner: g.owner,
+        count: g.items.length,
+        titles: g.items.map((t) => t.title),
+        username: r.username || '',
+        status,
+        link,
+        at: r.at || null,
+      };
+    });
+  if (req.method === 'GET')
+    return send(res, 200, { bot: telegram.botUsername, recipients: view() });
+  if (req.method !== 'POST') throw new HttpError(405, 'Ruxsat etilmagan usul');
+
+  const body = await readJson(req);
+  const wanted = Array.isArray(body.recipients) ? body.recipients.slice(0, 50) : [];
+  if (!wanted.length) throw new HttpError(400, 'Kimga yuborishni tanlang');
+  if (!tgAllow(req.user.username, wanted.length))
+    throw new HttpError(429, 'Bir soatda juda ko‘p yuborildi. Birozdan keyin urinib ko‘ring');
+  const d = docSettingsFor(meeting);
+  const sender = (users && users.get(req.user.username)?.name) || req.user.name || '';
+  const results = [];
+  for (const w of wanted) {
+    const g = groups.find((x) => x.key === String(w?.key || ''));
+    if (!g) continue;
+    const raw = String(w.username || '').trim();
+    const username = raw ? normalizeUsername(raw) : '';
+    if (raw && !username) {
+      results.push({ key: g.key, status: 'error', error: 'Telegram username noto‘g‘ri' });
+      continue;
+    }
+    const text = formatTasks({
+      title: meeting.title || analysis.title,
+      createdAt: meeting.createdAt,
+      company: d.company,
+      sender,
+      owner: g.owner,
+      items: g.items,
+    });
+    try {
+      const r = await telegram.deliver({
+        username,
+        text,
+        meta: { meetingId: meeting.id, owner: g.key, by: req.user.username },
+      });
+      saved[g.key] = { username, status: r.status, at: new Date().toISOString() };
+      results.push({ key: g.key, ...r });
+    } catch (err) {
+      results.push({ key: g.key, status: 'error', error: err.message });
+    }
+  }
+  meeting.telegram = saved;
+  await saveMeeting(meeting);
+  return send(res, 200, { results, recipients: view() });
+}
+
 async function serveFile(res, file, { download } = {}) {
   const stat = await fsp.stat(file).catch(() => null);
   if (!stat || !stat.isFile()) throw new HttpError(404, 'Topilmadi');
@@ -1263,6 +1373,9 @@ async function route(req, res) {
     return send(res, shuttingDown ? 503 : 200, { ok: !shuttingDown });
   // To'lov tizimlarining serverdan-serverga chaqiruvlari: Origin yo'q, o'z imzosi/paroli bilan tekshiriladi.
   if (billing && req.method === 'POST' && (await handlePaymentCallback(req, res))) return;
+  // Telegram bot yangilanishlari (server rejimi, webhook): o'z sir sarlavhasi bilan tekshiriladi.
+  if (telegram && req.method === 'POST' && req.url === '/api/telegram/webhook')
+    return handleTelegramWebhook(req, res);
   assertAllowed(req);
   const url = new URL(req.url, `http://localhost:${PORT}`);
   // Mijozga yuborilgan KP havolasi: kirishsiz, faqat KP (ichki ma'lumotlarsiz).
@@ -1430,12 +1543,23 @@ async function shutdown(signal) {
   server.closeIdleConnections?.();
   await closed;
   await flushWrites().catch(() => {});
+  await telegram?.stop();
   process.exit(0);
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 await recover();
+if (TELEGRAM_CONFIG) {
+  telegram = createTelegram({ dataDir: DATA_DIR, config: TELEGRAM_CONFIG });
+  const bot = await telegram.init();
+  if (SERVER_MODE)
+    telegram
+      .setWebhook(`${PUBLIC_URL}/api/telegram/webhook`)
+      .catch((err) => console.warn(`  Telegram webhook o‘rnatilmadi: ${err.message}`));
+  else if (TELEGRAM_CONFIG.polling) telegram.startPolling();
+  console.log(`  Telegram bot:               ${bot ? `@${bot}` : 'nomi aniqlanmadi'}`);
+}
 server.listen(PORT, HOST, () => {
   console.log(
     `\n  SUHBAT ishga tushdi:  ${SERVER_MODE ? `${PUBLIC_URL} (server rejimi, ${HOST}:${PORT})` : appUrl}`,
