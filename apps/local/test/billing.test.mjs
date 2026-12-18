@@ -120,6 +120,9 @@ after(() => {
 
 test('tariflar: standart narxlar, env orqali almashtirish, noto‘g‘ri miqdor', () => {
   const p = loadPlans({});
+  assert.equal(p.plans.mini.price, 39_000);
+  assert.equal(p.plans.mini.minutes, 120);
+  assert.equal(p.plans.mini.seats, 1);
   assert.equal(p.plans.start.price, 99_000);
   assert.equal(p.plans.pro.minutes, 960);
   assert.equal(p.plans.team.price, 690_000);
@@ -188,6 +191,7 @@ test('mijoz: bepul limit yo‘q, tariflar va to‘lov usullari ko‘rinadi, yozi
   assert.deepEqual(
     settings.billing.plans.map((p) => [p.id, p.price]),
     [
+      ['mini', 39000],
       ['start', 99000],
       ['pro', 249000],
       ['team', 690000],

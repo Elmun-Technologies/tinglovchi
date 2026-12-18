@@ -40,6 +40,7 @@ Har bir ro‘yxatdan o‘tgan hisob — alohida kompaniya. Tarif, bepul limit va
 | Tarif | O‘rinlar | Analitika | KP’da «Tinglovchi» yozuvisiz |
 | ----- | -------- | --------- | ---------------------------- |
 | Bepul | 1        | —         | —                            |
+| Mini  | 1        | —         | —                            |
 | Start | 1        | —         | —                            |
 | Pro   | 3        | ✓         | ✓                            |
 | Jamoa | 5        | ✓         | ✓                            |
