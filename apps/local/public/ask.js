@@ -84,6 +84,9 @@ async function load() {
     const data = await call(`/api/meetings/${id}/ask`);
     if (shownFor !== id) return;
     box.hidden = false;
+    // Tarifda yo'q bo'lsa — forma o'rniga izoh (oldingi savollar baribir ko'rinadi).
+    $('ask-form').hidden = data.allowed === false;
+    $('ask-locked').hidden = data.allowed !== false;
     // Eng yangisi tepada.
     $('ask-list').replaceChildren(
       ...(data.asks || [])
