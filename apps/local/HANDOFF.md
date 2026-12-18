@@ -66,7 +66,7 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 | `SUHBAT_FREE_MEETINGS`                                               | Yangi mijozga bepul suhbatlar soni (standart `2`)                          |
 | `SUHBAT_FREE_MAX_MINUTES`                                            | Limitli hisobda bitta suhbat chegarasi, daqiqa (standart `60`; `0` — yo‘q) |
 | `SUHBAT_CONTACT`                                                     | Limit tugaganda ko‘rsatiladigan aloqa (masalan, `@suhbat_support`)         |
-| `SUHBAT_PLANS_JSON`, `SUHBAT_EXTRA_HOUR_PRICE`                       | Tarif narxi/daqiqasini almashtirish (standart: Start/Pro/Jamoa, 15 000)    |
+| `SUHBAT_PLANS_JSON`, `SUHBAT_EXTRA_HOUR_PRICE`                       | Tarif narxi/daqiqasini almashtirish (standart: Mini…Jamoa, 15 000)         |
 | `PAYME_MERCHANT_ID`, `PAYME_KEY`, `PAYME_TEST=1`                     | Payme kassasi (berilmasa Payme tugmasi chiqmaydi; `TEST` — sinov kassasi)  |
 | `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY`          | Click kassasi (berilmasa Click tugmasi chiqmaydi)                          |
 
@@ -207,7 +207,7 @@ Hamma narsa `apps/local/` ichida (Node.js 22, framework yo‘q, bitta tashqi kut
 
 ## Tariflar va to‘lov (2026-12-17)
 
-- **Tariflar** (`lib/plans.mjs`, «Narx va obuna variantlari» hujjatining A varianti): Start 99 000 so‘m —
+- **Tariflar** (`lib/plans.mjs`, «Narx va obuna variantlari» hujjatining A varianti va 18-dekabrdagi Mini): Mini 39 000 so‘m — 2 soat, Start 99 000 so‘m —
   6 soat, Pro 249 000 — 16 soat, Jamoa 690 000 — 45 soat, har biri 30 kun; qo‘shimcha soat 15 000 so‘m
   (muddatsiz). Narxlarni kodni o‘zgartirmasdan `SUHBAT_PLANS_JSON` bilan almashtirish mumkin.
 - **Hisob** (`lib/users.mjs`, `allowance`): faol tarif bo‘lsa — avval tarif daqiqalari, keyin qo‘shimcha

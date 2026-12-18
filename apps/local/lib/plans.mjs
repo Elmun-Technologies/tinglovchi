@@ -1,8 +1,10 @@
-// Tariflar (narxlar so'mda). Manba: «Tinglovchi: narx va obuna variantlari», A variant (17-dekabr 2026).
+// Tariflar (narxlar so'mda). Manba: «Tinglovchi: narx va obuna variantlari», A variant (17-dekabr 2026);
+// Mini — «Tinglovchi: narxni qayta hisoblash», 1-taklif (18-dekabr 2026).
 // O'zgartirish uchun SUHBAT_PLANS_JSON (masalan: {"start":{"price":99000,"minutes":360}}) — faqat berilgan
 // maydonlar almashtiriladi.
 
 const DEFAULT_PLANS = {
+  mini: { name: 'Mini', price: 39_000, minutes: 2 * 60, seats: 1 },
   start: { name: 'Start', price: 99_000, minutes: 6 * 60, seats: 1 },
   pro: { name: 'Pro', price: 249_000, minutes: 16 * 60, seats: 3 },
   team: { name: 'Jamoa', price: 690_000, minutes: 45 * 60, seats: 5 },
@@ -16,6 +18,7 @@ const DEFAULT_PLANS = {
 // free — ro'yxatdan o'tgan, hali tarif olmagan kompaniya.
 export const PLAN_FEATURES = {
   free: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
+  mini: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
   start: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
   pro: { seats: 3, analytics: true, kpBranding: true, share: true, sections: true },
   team: { seats: 5, analytics: true, kpBranding: true, share: true, sections: true },
