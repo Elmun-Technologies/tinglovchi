@@ -110,6 +110,20 @@ qanday kalit kiritmaydi.
 - Server rejimida bot webhook orqali ishlaydi (`<SUHBAT_PUBLIC_URL>/api/telegram/webhook`, ishga tushganda
   avtomatik o‘rnatiladi), lokal rejimda — o‘zi so‘rab turadi (getUpdates).
 
+## Vazifa holatini kuzatish
+
+Natija ekranida suhbatdagi vazifalar ro‘yxati turadi: kim, nima, qachongacha va holati (**Ochiq**, **Muddat
+yaqin**, **Muddati o‘tdi**, **Bajarildi**). Bosh sahifadagi **Vazifalar nazorati** barcha suhbatlardagi
+ochiq va muddati o‘tgan vazifalarni bir joyda ko‘rsatadi (kompaniya egasi butun jamoanikini ko‘radi).
+
+- Tahlildagi muddat matni («Juma», «kelasi hafta boshi», «25-dekabr», «3 kun ichida») suhbat kuniga
+  nisbatan sanaga aylantiriladi. Tushunarsiz bo‘lsa («keyingi uchrashuvgacha») — muddatsiz qoladi; sanani
+  bosib qo‘lda qo‘yish mumkin.
+- Vazifa Telegram’ga yuborilganda xabar ostida raqamli tugmalar chiqadi: egasi bajarganda o‘z raqamini
+  bosadi, rahbar ekranida darhol **Bajarildi** bo‘ladi. Tugmani faqat shu vazifa yuborilgan odam bosa oladi.
+- Muddatga bir kun qolganda (Toshkent vaqti bilan soat 9:00 dan keyin) bot vazifa egasiga bir marta eslatadi.
+  Muddat o‘zgarsa — yangi muddat uchun yana eslatadi.
+
 ## Ma’lumotlar qayerda
 
 Hammasi uy papkangizdagi **`Suhbat-AI`** papkasida (Sozlamalar oynasida to‘liq yo‘li ko‘rsatiladi):

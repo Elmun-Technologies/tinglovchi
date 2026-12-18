@@ -13,10 +13,12 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { buildActions, formatDate } from './presentation.mjs';
+import { keyOf, taskId, UNASSIGNED } from './tasks.mjs';
 
 const PENDING_TTL_MS = 14 * 24 * 3600_000; // navbatdagi xabar 14 kun kutadi
 const MAX_TEXT = 4000; // Telegram chegarasi 4096 belgi
-const UNASSIGNED = 'Belgilanmagan';
+const MAX_BUTTONS = 40;
+const UPDATES = ['message', 'callback_query']; // bitta xabardagi «bajarildi» tugmalari
 
 export function telegramConfig(env = process.env) {
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -41,12 +43,6 @@ export function normalizeUsername(input) {
   return /^[a-z][a-z0-9_]{3,31}$/.test(s) ? s : null;
 }
 
-const keyOf = (name) =>
-  String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-
 /** Vazifalar egasi bo'yicha guruhlanadi: [{ key, owner, items }]. «Belgilanmagan» — oxirida. */
 export function tasksByOwner(analysis) {
   const groups = new Map();
@@ -54,7 +50,7 @@ export function tasksByOwner(analysis) {
     const owner = String(item.owner || '').trim() || UNASSIGNED;
     const key = keyOf(owner);
     if (!groups.has(key)) groups.set(key, { key, owner, items: [] });
-    groups.get(key).items.push(item);
+    groups.get(key).items.push({ ...item, id: taskId(item) });
   }
   const list = [...groups.values()];
   return [
@@ -63,7 +59,7 @@ export function tasksByOwner(analysis) {
   ];
 }
 
-const esc = (s) =>
+export const esc = (s) =>
   String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -83,7 +79,11 @@ export function formatTasks({ title, createdAt, company, sender, owner, items })
       : `Suhbatdan ${items.length} ta vazifa:`,
     '',
   ];
-  const foot = ['', `Yubordi: ${esc(sender || company || 'tinglovchi')} · tinglovchi`];
+  const foot = [
+    '',
+    'Bajarilgan vazifa raqamini pastda bosing — rahbar ko‘radi.',
+    `Yubordi: ${esc(sender || company || 'tinglovchi')} · tinglovchi`,
+  ];
   const lines = [];
   items.forEach((t, i) => {
     const meta = [
@@ -111,6 +111,17 @@ export function formatTasks({ title, createdAt, company, sender, owner, items })
   return [...head, body, ...foot].join('\n');
 }
 
+/** «Bajarildi» tugmalari: har vazifa raqami bilan, bosilsa holati almashadi. */
+export function taskKeyboard(meetingId, items, done = new Set()) {
+  const buttons = items.slice(0, MAX_BUTTONS).map((t, i) => ({
+    text: `${done.has(t.id) ? '✅' : '☐'} ${i + 1}`,
+    callback_data: `t:${meetingId}:${t.id}`,
+  }));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
+  return rows.length ? { inline_keyboard: rows } : null;
+}
+
 export class TelegramError extends Error {
   constructor(message, code = 0) {
     super(message);
@@ -118,16 +129,23 @@ export class TelegramError extends Error {
   }
 }
 
-export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, log = console }) {
+/**
+ * hooks.onTaskToggle({ meetingId, taskId, chatId }) → { ok, done, error } — «bajarildi» tugmasi bosilganda.
+ */
+export function createTelegram({
+  dataDir,
+  config,
+  fetchFn = globalThis.fetch,
+  log = console,
+  hooks = {},
+}) {
   const file = path.join(dataDir, 'telegram.json');
-  let db = { chats: {}, pending: [], delivered: [] };
+  const empty = () => ({ chats: {}, pending: [], delivered: [], recipients: [] });
+  let db = empty();
   try {
-    db = JSON.parse(fs.readFileSync(file, 'utf8'));
-    db.chats ||= {};
-    db.pending ||= [];
-    db.delivered ||= [];
+    db = { ...empty(), ...JSON.parse(fs.readFileSync(file, 'utf8')) };
   } catch {
-    db = { chats: {}, pending: [], delivered: [] };
+    db = empty();
   }
   let botUsername = config.botUsername || '';
   let chain = Promise.resolve();
@@ -135,6 +153,7 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     const now = Date.now();
     db.pending = db.pending.filter((p) => now - Date.parse(p.createdAt) < PENDING_TTL_MS);
     db.delivered = db.delivered.slice(-2000);
+    db.recipients = db.recipients.slice(-5000);
     chain = chain
       .catch(() => {})
       .then(async () => {
@@ -166,13 +185,34 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     return data.result;
   }
 
-  const send = (chatId, text) =>
+  const send = (chatId, text, markup = null) =>
     call('sendMessage', {
       chat_id: chatId,
       text,
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
+      ...(markup ? { reply_markup: markup } : {}),
     });
+
+  /** Kim qaysi suhbatning qaysi egasi vazifalarini olgan: «bajarildi» va eslatmalar shu bo'yicha. */
+  function remember(meetingId, owner, chatId) {
+    if (!meetingId || !owner) return;
+    db.recipients = db.recipients.filter(
+      (r) => !(r.meetingId === meetingId && r.owner === owner && r.chatId === chatId),
+    );
+    db.recipients.push({ meetingId, owner, chatId, at: new Date().toISOString() });
+  }
+  const recipientChats = (meetingId, owner) => [
+    ...new Set(
+      db.recipients
+        .filter((r) => r.meetingId === meetingId && r.owner === owner)
+        .map((r) => r.chatId),
+    ),
+  ];
+  const isRecipient = (meetingId, owner, chatId) =>
+    db.recipients.some(
+      (r) => r.meetingId === meetingId && r.owner === owner && r.chatId === chatId,
+    );
 
   const linkFor = (token) => (botUsername ? `https://t.me/${botUsername}?start=${token}` : '');
 
@@ -191,12 +231,14 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
    * Bitta odamga xabar: bog'langan bo'lsa — darhol, bo'lmasa — navbat + shaxsiy havola.
    * meta: { meetingId, owner, by } — kim yuborgani (jurnal uchun).
    */
-  async function deliver({ username, text, meta = {} }) {
+  async function deliver({ username, text, markup = null, meta = {} }) {
     const u = username ? normalizeUsername(username) : null;
     const chat = u ? db.chats[u] : null;
     if (chat) {
       try {
-        await send(chat.chatId, text);
+        await send(chat.chatId, text, markup);
+        remember(meta.meetingId, meta.owner, chat.chatId);
+        await save();
         return { status: 'sent' };
       } catch (err) {
         // 403 — odam botni to'xtatgan/bloklagan: bog'lanish o'chadi, navbatga qo'yamiz.
@@ -215,6 +257,7 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
       token,
       username: u,
       text,
+      markup,
       meetingId: meta.meetingId || null,
       owner: meta.owner || null,
       by: meta.by || null,
@@ -239,8 +282,42 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     return Boolean(u && db.chats[u]);
   };
 
+  /** «Bajarildi» tugmasi: holat serverda almashadi, tugma belgisi xabarning o'zida yangilanadi. */
+  async function handleCallback(q) {
+    const data = String(q.data || '');
+    const chatId = q.message?.chat?.id;
+    const answer = (text) =>
+      call('answerCallbackQuery', { callback_query_id: q.id, text }).catch(() => {});
+    const m = data.match(/^t:([0-9a-z_-]{10,40}):([a-f0-9]{10})$/);
+    if (!m || !chatId || !hooks.onTaskToggle) return answer('');
+    let r;
+    try {
+      r = await hooks.onTaskToggle({ meetingId: m[1], taskId: m[2], chatId });
+    } catch (err) {
+      log.warn?.(`  Telegram: vazifa belgilanmadi (${err.message})`);
+      r = { ok: false, error: 'Xato, birozdan keyin urinib ko‘ring' };
+    }
+    if (!r?.ok) return answer(r?.error || 'Bu vazifani belgilab bo‘lmaydi');
+    await answer(r.done ? 'Bajarildi ✓' : 'Ochiq deb qaytarildi');
+    const rows = q.message.reply_markup?.inline_keyboard;
+    if (!Array.isArray(rows)) return;
+    const next = rows.map((row) =>
+      row.map((b) =>
+        b.callback_data === data
+          ? { ...b, text: `${r.done ? '✅' : '☐'} ${String(b.text).replace(/^\S+\s*/, '')}` }
+          : b,
+      ),
+    );
+    await call('editMessageReplyMarkup', {
+      chat_id: chatId,
+      message_id: q.message.message_id,
+      reply_markup: { inline_keyboard: next },
+    }).catch(() => {}); // «message is not modified» va h.k. — muhim emas
+  }
+
   /** Botga kelgan yangilanish (webhook yoki getUpdates). */
   async function handleUpdate(update) {
+    if (update?.callback_query) return handleCallback(update.callback_query);
     const msg = update?.message;
     if (!msg || msg.chat?.type !== 'private' || typeof msg.text !== 'string') return;
     const chatId = msg.chat.id;
@@ -252,6 +329,7 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
       for (const [name, c] of Object.entries(db.chats))
         if (c.chatId === chatId) delete db.chats[name];
       if (u) db.pending = db.pending.filter((p) => p.username !== u);
+      db.recipients = db.recipients.filter((r) => r.chatId !== chatId);
       await save();
       await send(
         chatId,
@@ -269,8 +347,9 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     let delivered = 0;
     for (const p of due) {
       try {
-        await send(chatId, p.text);
+        await send(chatId, p.text, p.markup || null);
         delivered++;
+        remember(p.meetingId, p.owner, chatId);
         if (p.meetingId)
           db.delivered.push({
             meetingId: p.meetingId,
@@ -295,7 +374,7 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     await call('setWebhook', {
       url,
       secret_token: config.secret,
-      allowed_updates: ['message'],
+      allowed_updates: UPDATES,
     });
   }
 
@@ -316,7 +395,7 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
       try {
         const updates = await call(
           'getUpdates',
-          { offset, timeout: 25, allowed_updates: ['message'] },
+          { offset, timeout: 25, allowed_updates: UPDATES },
           { timeoutMs: 35_000 },
         );
         for (const upd of updates || []) {
@@ -344,6 +423,22 @@ export function createTelegram({ dataDir, config, fetchFn = globalThis.fetch, lo
     pendingFor,
     deliveredFor,
     isLinked,
+    recipientChats,
+    isRecipient,
+    /** Bog'langan chatga xabar. 403 (bot to'xtatilgan) — chat ro'yxatlardan o'chadi. */
+    async sendTo(chatId, text, markup) {
+      try {
+        return await send(chatId, text, markup);
+      } catch (err) {
+        if (err.code === 403) {
+          db.recipients = db.recipients.filter((r) => r.chatId !== chatId);
+          for (const [name, c] of Object.entries(db.chats))
+            if (c.chatId === chatId) delete db.chats[name];
+          await save();
+        }
+        throw err;
+      }
+    },
     handleUpdate,
     setWebhook,
     checkSecret,

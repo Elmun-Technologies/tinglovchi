@@ -184,6 +184,17 @@
                 Vazifalarni Telegram’ga yuborish
               </button>
             </div>
+            <div id="ready-tasks" class="ready-tasks" hidden>
+              <div class="card-head">
+                <h3>Vazifalar</h3>
+                <span id="ready-tasks-sum" class="muted"></span>
+              </div>
+              <div id="ready-tasks-list" class="task-list"></div>
+              <p class="hint">
+                Belgini bu yerda yoki Telegram’da vazifa egasi qo‘yadi. Muddatni o‘zgartirish uchun
+                sanani bosing.
+              </p>
+            </div>
             <div class="links">
               <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq tahlil</a>
               <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
@@ -204,6 +215,16 @@
             </div>
           </section>
         </main>
+
+        <!-- Vazifalar nazorati: barcha suhbatlardagi ochiq va muddati o'tgan vazifalar -->
+        <section id="task-board" class="history task-board" aria-labelledby="board-title" hidden>
+          <div class="board-head">
+            <h2 id="board-title" class="section-title">Vazifalar nazorati</h2>
+            <div id="board-counts" class="task-counts"></div>
+          </div>
+          <div id="board-list" class="task-list boxed"></div>
+          <button id="board-more" class="link" type="button" hidden></button>
+        </section>
 
         <!-- Suhbatlar ro'yxati -->
         <section id="history" class="history" aria-labelledby="history-title">
@@ -553,5 +574,6 @@
 
     <script src="app.js" type="module"></script>
     <script src="telegram.js" type="module"></script>
+    <script src="tasks.js" type="module"></script>
   </body>
 </html>

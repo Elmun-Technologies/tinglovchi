@@ -1857,3 +1857,157 @@ body.auth {
     padding: 28px 20px 48px;
   }
 }
+
+/* ================================================================ Vazifa holati */
+.ready-tasks {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: left;
+}
+.ready-tasks h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ready-tasks .hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.task-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.task-list.boxed {
+  margin-top: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.task-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.task-list.boxed .task-row {
+  padding: 14px 18px;
+}
+.task-list .task-row:last-child {
+  border-bottom: 0;
+}
+.task-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--ok);
+  cursor: pointer;
+}
+.task-row input[type='checkbox']:disabled {
+  cursor: default;
+}
+.task-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.task-title {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.task-row.done .task-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.task-meta,
+.task-meeting {
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-meeting {
+  text-decoration: none;
+}
+.task-meeting:hover {
+  color: var(--anor);
+}
+.task-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+.task-due {
+  color: var(--kul);
+  font-size: 12px;
+}
+.task-due.editable {
+  cursor: pointer;
+  border-bottom: 1px dashed var(--line);
+}
+.task-date {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.task-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--krem-2);
+  color: var(--kul);
+  font-size: 11px;
+  font-weight: 600;
+}
+.task-state.overdue {
+  background: rgba(155, 27, 48, 0.12);
+  color: var(--anor);
+}
+.task-state.soon {
+  background: rgba(217, 180, 124, 0.25);
+  color: #8a5a12;
+}
+.task-state.done {
+  background: rgba(47, 122, 85, 0.12);
+  color: var(--ok);
+}
+.task-board {
+  margin-bottom: 32px;
+}
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.task-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+#board-more {
+  margin-top: 10px;
+}
+@media (max-width: 560px) {
+  .task-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .task-right {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+  }
+}

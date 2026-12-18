@@ -60,8 +60,16 @@ const { createUsers, UserError } = await import('./lib/users.mjs');
 const { loadPlans, PLAN_DAYS, UNLIMITED_FEATURES } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
 const { probeDurationMs } = await import('./lib/media.mjs');
-const { telegramConfig, createTelegram, tasksByOwner, formatTasks, normalizeUsername } =
-  await import('./lib/telegram.mjs');
+const {
+  telegramConfig,
+  createTelegram,
+  tasksByOwner,
+  formatTasks,
+  taskKeyboard,
+  esc,
+  normalizeUsername,
+} = await import('./lib/telegram.mjs');
+const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -97,6 +105,7 @@ const BILLING_CONFIG = billingConfig();
 let billing = null;
 // Vazifalarni Telegram orqali yuborish: bot tokeni faqat serverda (TELEGRAM_BOT_TOKEN). Berilmasa, tugma chiqmaydi.
 const TELEGRAM_CONFIG = telegramConfig();
+const REMIND_MINUTES = Math.max(0, Number(process.env.TASK_REMINDER_MINUTES ?? 15) || 0);
 let telegram = null;
 // Lokal rejimda (shu kompyuterda) bitta foydalanuvchi bor va u hamma narsaga ega.
 const LOCAL_USER = { username: ADMIN_USER, name: '', admin: true };
@@ -386,10 +395,19 @@ function docSettingsFor(m) {
   };
 }
 
+// Tahlil fayli o'zgarmaguncha xotirada: vazifalar ro'yxati har so'rovda barcha suhbatlarni o'qiydi.
+const analysisCache = new Map();
 async function readAnalysis(id) {
   try {
-    return JSON.parse(await fsp.readFile(meetingFile(id, 'analysis.json'), 'utf8'));
+    const file = meetingFile(id, 'analysis.json');
+    const { mtimeMs } = await fsp.stat(file);
+    const hit = analysisCache.get(id);
+    if (hit && hit.mtimeMs === mtimeMs) return hit.data;
+    const data = JSON.parse(await fsp.readFile(file, 'utf8'));
+    analysisCache.set(id, { mtimeMs, data });
+    return data;
   } catch {
+    analysisCache.delete(id);
     return null;
   }
 }
@@ -1091,6 +1109,7 @@ async function api(req, res, url) {
     return send(res, 200, { settings: publicSettings(req.user) });
   }
   if (parts[1] === 'billing') return handleBilling(req, res, parts);
+  if (parts[1] === 'tasks' && parts.length === 2 && m === 'GET') return handleTaskBoard(req, res);
   if (parts[1] === 'telegram' && parts.length === 2 && m === 'GET')
     return send(res, 200, { enabled: Boolean(telegram), bot: telegram?.botUsername || '' });
   if (parts[1] === 'upload' && m === 'POST') return handleUpload(req, res, url);
@@ -1158,6 +1177,7 @@ async function meetingAction(req, res, url, meeting, action) {
       }
     }
     if (action === 'telegram') return handleTelegramSend(req, res, meeting);
+    if (action === 'tasks') return handleMeetingTasks(req, res, url, meeting);
     if (action === 'share') {
       if (m === 'POST') {
         if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
@@ -1299,6 +1319,8 @@ async function handleTelegramSend(req, res, meeting) {
       results.push({ key: g.key, status: 'error', error: 'Telegram username noto‘g‘ri' });
       continue;
     }
+    const done = new Set(Object.keys(meeting.tasks || {}).filter((k) => meeting.tasks[k].done));
+    const markup = taskKeyboard(meeting.id, g.items, done);
     const text = formatTasks({
       title: meeting.title || analysis.title,
       createdAt: meeting.createdAt,
@@ -1311,6 +1333,7 @@ async function handleTelegramSend(req, res, meeting) {
       const r = await telegram.deliver({
         username,
         text,
+        markup,
         meta: { meetingId: meeting.id, owner: g.key, by: req.user.username },
       });
       saved[g.key] = { username, status: r.status, at: new Date().toISOString() };
@@ -1322,6 +1345,143 @@ async function handleTelegramSend(req, res, meeting) {
   meeting.telegram = saved;
   await saveMeeting(meeting);
   return send(res, 200, { results, recipients: view() });
+}
+
+// ---------------------------------------------------------------- Vazifa holatini kuzatish
+/** GET — suhbat vazifalari holati bilan; PATCH /tasks/<id> {done?, due?} — belgilash yoki muddat. */
+async function handleMeetingTasks(req, res, url, meeting) {
+  if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+  const analysis = await readAnalysis(meeting.id);
+  if (!analysis) throw new HttpError(404, 'Tahlil topilmadi');
+  const taskId = url.pathname.split('/')[5];
+  const view = () => ({
+    tasks: listTasks(meeting, analysis).map((t) => ({
+      ...t,
+      sentTo: meeting.telegram?.[t.ownerKey]?.username || '',
+    })),
+    canEdit: canManage(req.user, meeting),
+  });
+  if (req.method === 'GET' && !taskId) return send(res, 200, view());
+  if (req.method !== 'PATCH' || !taskId) throw new HttpError(405, 'Ruxsat etilmagan usul');
+  if (!listTasks(meeting, analysis).some((t) => t.id === taskId))
+    throw new HttpError(404, 'Vazifa topilmadi');
+  const body = await readJson(req);
+  const patch = {
+    done: typeof body.done === 'boolean' ? body.done : undefined,
+    due: body.due === null || typeof body.due === 'string' ? body.due : undefined,
+  };
+  // meetingAction allaqachon shu suhbat navbatida (withMeetingLock) ishlaydi; holatlar
+  // navbatdan oldin o'qilgan bo'lishi mumkin — Telegram'dan kelgan belgini yo'qotmaslik uchun qayta o'qiymiz.
+  meeting.tasks = (await loadMeeting(meeting.id)).tasks;
+  try {
+    updateTask(meeting, taskId, patch, req.user.username);
+  } catch (err) {
+    throw new HttpError(400, err.message);
+  }
+  await saveMeeting(meeting);
+  return send(res, 200, view());
+}
+
+/** Ko'ra oladigan barcha tayyor suhbatlarning vazifalari (vazifa obyekti + suhbat). */
+async function accessibleTasks(user) {
+  const out = [];
+  for (const m of await listMeetings()) {
+    if (m.status !== 'ready' || !canAccess(user, m)) continue;
+    const analysis = await readAnalysis(m.id);
+    if (!analysis) continue;
+    for (const t of listTasks(m, analysis)) out.push({ task: t, meeting: m });
+  }
+  return out;
+}
+
+const STATE_ORDER = { overdue: 0, soon: 1, open: 2, done: 3 };
+/** Rahbar ko'rinishi: kechikkan va ochiq vazifalar barcha suhbatlar bo'yicha. */
+async function handleTaskBoard(req, res) {
+  const all = await accessibleTasks(req.user);
+  const counts = { open: 0, overdue: 0, soon: 0, done: 0 };
+  for (const { task } of all) counts[task.state]++;
+  const open = all
+    .filter(({ task }) => !task.done)
+    .sort(
+      (a, b) =>
+        STATE_ORDER[a.task.state] - STATE_ORDER[b.task.state] ||
+        String(a.task.due || '9999').localeCompare(String(b.task.due || '9999')) ||
+        (a.meeting.createdAt < b.meeting.createdAt ? 1 : -1),
+    )
+    .slice(0, 200)
+    .map(({ task, meeting }) => ({
+      ...task,
+      meetingId: meeting.id,
+      meetingTitle: meeting.title || 'Suhbat',
+      meetingAt: meeting.createdAt,
+      canEdit: canManage(req.user, meeting),
+    }));
+  return send(res, 200, { counts, tasks: open });
+}
+
+/** Telegram'dagi «bajarildi» tugmasi: faqat shu vazifalar yuborilgan chat belgilay oladi. */
+async function onTaskToggle({ meetingId, taskId, chatId }) {
+  if (!isValidMeetingId(meetingId)) return { ok: false };
+  const meeting = await loadMeeting(meetingId).catch(() => null);
+  if (!meeting || meeting.status !== 'ready') return { ok: false, error: 'Suhbat topilmadi' };
+  const analysis = await readAnalysis(meetingId);
+  const task = listTasks(meeting, analysis).find((t) => t.id === taskId);
+  if (!task) return { ok: false, error: 'Vazifa suhbatdan olib tashlangan' };
+  if (!telegram.isRecipient(meetingId, task.ownerKey, chatId))
+    return { ok: false, error: 'Bu vazifa sizga yuborilmagan' };
+  return withMeetingLock(meetingId, async () => {
+    const fresh = await loadMeeting(meetingId);
+    const done = !fresh.tasks?.[taskId]?.done;
+    const st = updateTask(fresh, taskId, { done }, `telegram:${chatId}`);
+    await saveMeeting(fresh);
+    return { ok: true, done: st.done };
+  });
+}
+
+/** Muddatga bir kun qolganda vazifa egasiga Telegram'da eslatma (bitta muddat uchun bir marta). */
+async function sendTaskReminders(now = Date.now()) {
+  if (!telegram) return 0;
+  let sent = 0;
+  for (const m of await listMeetings()) {
+    if (m.status !== 'ready') continue;
+    const analysis = await readAnalysis(m.id);
+    if (!analysis) continue;
+    for (const t of listTasks(m, analysis, { now })) {
+      if (!reminderDue(t, m.tasks?.[t.id], { now })) continue;
+      const chats = telegram.recipientChats(m.id, t.ownerKey);
+      if (!chats.length) continue;
+      const text = [
+        `⏰ <b>Ertaga muddat</b> (${esc(dueLabel(t))})`,
+        '',
+        esc(t.title),
+        `<i>${esc(m.title || analysis.title || 'Suhbat')}</i>`,
+        '',
+        'Bajarilgan bo‘lsa, pastdagi tugmani bosing.',
+      ].join('\n');
+      const markup = {
+        inline_keyboard: [[{ text: '☐ Bajarildi', callback_data: `t:${m.id}:${t.id}` }]],
+      };
+      let ok = false;
+      for (const chatId of chats) {
+        try {
+          await telegram.sendTo(chatId, text, markup);
+          ok = true;
+        } catch (err) {
+          console.warn(`  Telegram eslatma yetmadi: ${err.message}`);
+        }
+      }
+      if (ok) {
+        sent++;
+        await withMeetingLock(m.id, async () => {
+          const fresh = await loadMeeting(m.id);
+          fresh.tasks ||= {};
+          fresh.tasks[t.id] = { ...(fresh.tasks[t.id] || {}), reminded: t.due };
+          await saveMeeting(fresh);
+        });
+      }
+    }
+  }
+  return sent;
 }
 
 async function serveFile(res, file, { download } = {}) {
@@ -1551,7 +1711,11 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 
 await recover();
 if (TELEGRAM_CONFIG) {
-  telegram = createTelegram({ dataDir: DATA_DIR, config: TELEGRAM_CONFIG });
+  telegram = createTelegram({
+    dataDir: DATA_DIR,
+    config: TELEGRAM_CONFIG,
+    hooks: { onTaskToggle },
+  });
   const bot = await telegram.init();
   if (SERVER_MODE)
     telegram
@@ -1559,6 +1723,13 @@ if (TELEGRAM_CONFIG) {
       .catch((err) => console.warn(`  Telegram webhook o‘rnatilmadi: ${err.message}`));
   else if (TELEGRAM_CONFIG.polling) telegram.startPolling();
   console.log(`  Telegram bot:               ${bot ? `@${bot}` : 'nomi aniqlanmadi'}`);
+  // Muddat eslatmalari: har REMIND_MINUTES daqiqada tekshiriladi (0 — o'chirilgan).
+  if (REMIND_MINUTES > 0) {
+    const tick = () =>
+      sendTaskReminders().catch((err) => console.warn(`  Eslatmalar xatosi: ${err.message}`));
+    setTimeout(tick, Math.min(30_000, REMIND_MINUTES * 60_000)).unref();
+    setInterval(tick, REMIND_MINUTES * 60_000).unref();
+  }
 }
 server.listen(PORT, HOST, () => {
   console.log(
