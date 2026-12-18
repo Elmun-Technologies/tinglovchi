@@ -3,164 +3,360 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SUHBAT</title>
+    <meta name="theme-color" content="#1a0408" />
+    <title>tinglovchi</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230A0A0A'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23EDFF00'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 140'%3E%3Cpath d='M60 6C72 6 104 40 108 80C112 114 88 134 60 134C32 134 8 114 12 80C16 40 48 6 60 6Z' fill='%239B1B30'/%3E%3Crect x='45' y='71' width='6' height='30' rx='3' fill='%23fff'/%3E%3Crect x='57' y='63' width='6' height='46' rx='3' fill='%23fff'/%3E%3Crect x='69' y='71' width='6' height='30' rx='3' fill='%23fff'/%3E%3C/svg%3E"
     />
     <link
       rel="preload"
-      href="/fonts/outfit-latin-wght-normal.woff2"
+      href="/fonts/manrope-latin-wght-normal.woff2"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
-    <header class="top">
-      <div class="brand">SUHBAT</div>
-      <div class="top-actions">
-        <button id="btn-history" class="ghost" type="button">
-          Suhbatlar <span id="history-count"></span>
-        </button>
-        <button id="btn-org" class="ghost" type="button" hidden>Kompaniya</button>
-        <button id="btn-settings" class="ghost" type="button" aria-label="Sozlamalar">
-          ⚙ Sozlamalar
-        </button>
-        <button id="btn-logout" class="ghost" type="button" hidden>Chiqish</button>
-      </div>
-    </header>
-
-    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
-
-    <main id="stage">
-      <!-- 1. Kutish holati: faqat Start -->
-      <section id="view-idle" class="view">
-        <button id="btn-start" class="big-btn start" type="button">
-          <span class="big-label">START</span>
-        </button>
-        <p class="hint">
-          Suhbatdoshlardan ruxsat oling, so‘ng bosing.<br />Suhbat tugagach tahlil prezentatsiya
-          ko‘rinishida chiqadi.
-        </p>
-        <p id="quota-note" class="hint quota-note" hidden></p>
-      </section>
-
-      <!-- 2. Yozib olinmoqda -->
-      <section id="view-rec" class="view" hidden>
-        <div class="rec-status">
-          <span class="dot"></span><span id="rec-label">Yozib olinmoqda</span>
-        </div>
-        <div id="timer" class="timer">00:00:00</div>
-        <div class="meter" aria-hidden="true"><div id="meter-bar"></div></div>
-        <button id="btn-stop" class="big-btn stop" type="button">
-          <span class="big-label">STOP</span>
-        </button>
-        <div class="rec-actions">
-          <button id="btn-pause" class="ghost" type="button">⏸ Pauza</button>
-        </div>
-        <p id="rec-note" class="hint">
-          Audio har 5 soniyada kompyuterga saqlanmoqda. Noutbuk qopqog‘ini yopmang.
-        </p>
-      </section>
-
-      <!-- 3. Qayta ishlanmoqda -->
-      <section id="view-proc" class="view" hidden>
-        <div class="spinner" aria-hidden="true"></div>
-        <h2>Suhbat tahlil qilinmoqda</h2>
-        <p id="proc-stage" class="stage-text">…</p>
-        <p class="hint">
-          Uzun suhbat uchun bu bir necha daqiqa olishi mumkin.<br />Bu sahifani yopsangiz ham
-          jarayon davom etadi.
-        </p>
-      </section>
-
-      <!-- 4. Tayyor -->
-      <section id="view-ready" class="view" hidden>
-        <div class="check" aria-hidden="true">✓</div>
-        <h2 id="ready-title">Tahlil tayyor</h2>
-        <p id="ready-meta" class="hint"></p>
-        <a id="btn-open" class="primary" href="#" target="_blank" rel="noopener"
-          >Prezentatsiyani ochish</a
-        >
-        <button id="btn-kp" class="ghost" type="button">Mijozga KP tayyorlash</button>
-        <div class="links">
-          <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq prezentatsiya</a>
-          <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
-          <a id="lnk-tr" href="#" target="_blank" rel="noopener">Transkript</a>
-        </div>
-        <button id="btn-new" class="ghost" type="button">Yangi suhbat</button>
-      </section>
-
-      <!-- 5. Xato / uzilgan -->
-      <section id="view-fail" class="view" hidden>
-        <div class="warn" aria-hidden="true">!</div>
-        <h2 id="fail-title">Tahlil tugallanmadi</h2>
-        <p id="fail-text" class="stage-text"></p>
-        <p class="hint">Yozilgan audio kompyuteringizda saqlangan — hech narsa yo‘qolmadi.</p>
-        <button id="btn-retry" class="primary" type="button">Qayta urinish</button>
-        <button id="btn-new2" class="ghost" type="button">Bosh sahifa</button>
-      </section>
-    </main>
-
-    <!-- Suhbatlar ro'yxati -->
-    <aside id="history" class="drawer" hidden>
-      <div class="drawer-head">
-        <h3>Suhbatlar</h3>
-        <button class="ghost close" data-close="history" type="button" aria-label="Yopish">
-          ✕
-        </button>
-      </div>
-      <div id="history-list" class="history-list"></div>
-      <div class="drawer-foot">
-        <label class="ghost upload">
-          Tayyor audio faylni tahlil qilish
-          <input
-            id="file-input"
-            class="sr-only"
-            type="file"
-            accept="audio/*,video/mp4,.m4a,.mp3,.wav,.webm,.ogg,.aac"
+  <body class="app">
+    <!-- Anor donasi: gradientlar bir marta e'lon qilinadi, logotip va yozish tugmasi ishlatadi -->
+    <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="seed-fill" cx="0.36" cy="0.3" r="0.85">
+          <stop offset="0" stop-color="#FF7A8C" />
+          <stop offset="0.35" stop-color="#C8203C" />
+          <stop offset="0.75" stop-color="#7A0E22" />
+          <stop offset="1" stop-color="#3D0612" />
+        </radialGradient>
+        <linearGradient id="seed-edge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#ffffff" stop-opacity="0.75" />
+          <stop offset="1" stop-color="#ffffff" stop-opacity="0.05" />
+        </linearGradient>
+        <symbol id="seed" viewBox="0 0 120 140">
+          <path
+            d="M60 6C72 6 104 40 108 80C112 114 88 134 60 134C32 134 8 114 12 80C16 40 48 6 60 6Z"
+            fill="url(#seed-fill)"
+            stroke="url(#seed-edge)"
+            stroke-width="2"
           />
-        </label>
-        <a class="ghost" href="/namuna" target="_blank" rel="noopener">Namuna prezentatsiya</a>
+          <ellipse
+            cx="42"
+            cy="50"
+            rx="10"
+            ry="22"
+            transform="rotate(24 42 50)"
+            fill="#fff"
+            opacity="0.3"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <!-- Yon menyu: mijoz faqat suhbatlar, jamoa va limitni ko'radi -->
+    <aside class="side" aria-label="Asosiy menyu">
+      <div class="logo">
+        <svg class="logo-seed" viewBox="0 0 120 140" aria-hidden="true">
+          <use href="#seed" />
+          <rect x="45" y="71" width="6" height="30" rx="3" fill="#fff" />
+          <rect x="57" y="63" width="6" height="46" rx="3" fill="#fff" />
+          <rect x="69" y="71" width="6" height="30" rx="3" fill="#fff" />
+        </svg>
+        <span>tinglovchi</span>
+      </div>
+      <nav class="nav">
+        <button id="nav-home" class="nav-item active" type="button" data-page="home">
+          Suhbatlar <span id="history-count" class="count"></span>
+        </button>
+        <button id="btn-org" class="nav-item" type="button" data-page="org" hidden>
+          Jamoa va limit
+        </button>
+        <button id="btn-settings" class="nav-item" type="button" hidden>Server sozlamalari</button>
+      </nav>
+      <button id="limit-card" class="limit-card" type="button" hidden>
+        <span id="limit-label" class="eyebrow gold">Limit</span>
+        <span id="limit-value" class="limit-value"></span>
+        <span class="track"><i id="limit-bar"></i></span>
+        <span id="limit-sub" class="limit-sub"></span>
+      </button>
+      <div class="me">
+        <button id="btn-profile" class="me-card" type="button">
+          <span id="me-avatar" class="avatar" aria-hidden="true"></span>
+          <span class="me-text"><span id="me-name"></span><small id="me-sub"></small></span>
+        </button>
+        <button id="btn-logout" class="link light" type="button" hidden>Chiqish</button>
       </div>
     </aside>
 
-    <!-- Sozlamalar -->
+    <div class="main">
+      <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+      <!-- ============================================================ Suhbatlar -->
+      <div id="page-home" class="page">
+        <main id="stage">
+          <!-- 1. Kutish holati -->
+          <section id="view-idle" class="view hero">
+            <div class="glow" aria-hidden="true"></div>
+            <div class="hero-text">
+              <h1 class="glass">Tinglashga<br />tayyorman.</h1>
+              <p class="lead">
+                Suhbatdoshlardan ruxsat oling va donani bosing. Tugagach, qisqa xulosa va mijozga KP
+                qoralamasi tayyor bo‘ladi.
+              </p>
+              <p id="quota-note" class="quota-note" hidden></p>
+              <div class="chips">
+                <label class="chip upload">
+                  Tayyor audio yuklash
+                  <input
+                    id="file-input"
+                    class="sr-only"
+                    type="file"
+                    accept="audio/*,video/mp4,.m4a,.mp3,.wav,.webm,.ogg,.aac"
+                  />
+                </label>
+                <a class="chip quiet" href="/namuna" target="_blank" rel="noopener"
+                  >Namunani ko‘rish</a
+                >
+              </div>
+            </div>
+            <button id="btn-start" class="seed-btn" type="button">
+              <span class="seed-ring">
+                <svg viewBox="0 0 120 140" aria-hidden="true">
+                  <use href="#seed" />
+                  <rect class="bar" x="33" y="79" width="6" height="14" rx="3" fill="#fff" />
+                  <rect class="bar" x="45" y="71" width="6" height="30" rx="3" fill="#fff" />
+                  <rect class="bar" x="57" y="63" width="6" height="46" rx="3" fill="#fff" />
+                  <rect class="bar" x="69" y="71" width="6" height="30" rx="3" fill="#fff" />
+                  <rect class="bar" x="81" y="79" width="6" height="14" rx="3" fill="#fff" />
+                </svg>
+              </span>
+              <span class="big-label">Bosing, yozish boshlanadi</span>
+            </button>
+          </section>
+
+          <!-- 2. Yozib olinmoqda -->
+          <section id="view-rec" class="view hero rec" hidden>
+            <div class="glow" aria-hidden="true"></div>
+            <div class="rec-head">
+              <div class="rec-status">
+                <span class="dot"></span><span id="rec-label">Yozib olinmoqda</span>
+              </div>
+              <div id="timer" class="timer glass">00:00:00</div>
+              <div class="meter" aria-hidden="true"><div id="meter-bar"></div></div>
+            </div>
+            <div class="rec-controls">
+              <button id="btn-pause" class="pill light" type="button">Pauza</button>
+              <button id="btn-stop" class="pill primary-light" type="button">
+                Tugatish va tahlil qilish
+              </button>
+            </div>
+            <p id="rec-note" class="rec-note">
+              Audio har 5 soniyada kompyuterga saqlanmoqda. Noutbuk qopqog‘ini yopmang.
+            </p>
+          </section>
+
+          <!-- 3. Qayta ishlanmoqda -->
+          <section id="view-proc" class="view card proc" hidden>
+            <ol class="steps" aria-label="Tahlil bosqichlari">
+              <li class="done">Yozuv</li>
+              <li class="now">Matnga aylantirish va tahlil</li>
+              <li>Tayyor: 5 slayd va KP</li>
+            </ol>
+            <div class="spinner" aria-hidden="true"></div>
+            <h2>Suhbat tahlil qilinmoqda</h2>
+            <p id="proc-stage" class="stage-text">…</p>
+            <p class="hint">
+              Uzun suhbat uchun bu bir necha daqiqa olishi mumkin. Sahifani yopsangiz ham jarayon
+              davom etadi.
+            </p>
+          </section>
+
+          <!-- 4. Tayyor -->
+          <section id="view-ready" class="view card ready" hidden>
+            <span class="eyebrow">Tahlil tayyor</span>
+            <h2 id="ready-title">Tahlil tayyor</h2>
+            <p id="ready-meta" class="hint"></p>
+            <div class="ready-actions">
+              <a id="btn-open" class="pill dark" href="#" target="_blank" rel="noopener"
+                >Qisqa xulosa · 5 slayd</a
+              >
+              <button id="btn-kp" class="pill outline" type="button">Mijozga KP</button>
+            </div>
+            <div class="links">
+              <a id="lnk-full" href="#" target="_blank" rel="noopener">To‘liq tahlil</a>
+              <a id="lnk-md" href="#" target="_blank" rel="noopener">Matn xulosa</a>
+              <a id="lnk-tr" href="#" target="_blank" rel="noopener">Transkript</a>
+            </div>
+            <button id="btn-new" class="link" type="button">Yangi suhbat</button>
+          </section>
+
+          <!-- 5. Xato / uzilgan -->
+          <section id="view-fail" class="view card fail" hidden>
+            <div class="warn" aria-hidden="true">!</div>
+            <h2 id="fail-title">Tahlil tugallanmadi</h2>
+            <p id="fail-text" class="stage-text"></p>
+            <p class="hint">Yozilgan audio saqlangan, hech narsa yo‘qolmadi.</p>
+            <div class="ready-actions">
+              <button id="btn-retry" class="pill dark" type="button">Qayta urinish</button>
+              <button id="btn-new2" class="pill outline" type="button">Bosh sahifa</button>
+            </div>
+          </section>
+        </main>
+
+        <!-- Suhbatlar ro'yxati -->
+        <section id="history" class="history" aria-labelledby="history-title">
+          <h2 id="history-title" class="section-title">Suhbatlar</h2>
+          <div id="history-list" class="history-list"></div>
+        </section>
+      </div>
+
+      <!-- ============================================================ Jamoa va limit -->
+      <div id="page-org" class="page" hidden>
+        <header class="page-head">
+          <div>
+            <span class="eyebrow">Jamoa va limit</span>
+            <h1 id="org-title">Kompaniya</h1>
+          </div>
+          <span id="org-plan" class="badge" hidden></span>
+        </header>
+        <div class="grid-2">
+          <section class="card dark limit-big" aria-label="Umumiy limit">
+            <div class="glow" aria-hidden="true"></div>
+            <span class="eyebrow gold">Umumiy limit · shu oy</span>
+            <p id="org-left" class="glass big-num">—</p>
+            <p id="org-left-sub" class="on-dark-muted"></p>
+            <div id="org-stack" class="stack" aria-hidden="true"></div>
+            <ul id="org-legend" class="legend"></ul>
+            <div class="row-actions">
+              <button id="org-buy" class="pill primary-light" type="button">
+                Tarif va qo‘shimcha soat
+              </button>
+            </div>
+          </section>
+          <section id="org-members-box" class="card" aria-labelledby="org-members-title" hidden>
+            <div class="card-head">
+              <h2 id="org-members-title">Jamoa</h2>
+              <span id="org-seats" class="muted"></span>
+            </div>
+            <div id="org-members" class="users-list"></div>
+            <details class="add-member">
+              <summary class="pill outline">A’zo qo‘shish</summary>
+              <form id="member-form" class="user-form">
+                <input
+                  name="username"
+                  type="text"
+                  placeholder="Login (masalan: dilnoza)"
+                  required
+                  autocapitalize="none"
+                  spellcheck="false"
+                  autocomplete="off"
+                />
+                <input name="name" type="text" placeholder="Ismi" autocomplete="off" />
+                <input
+                  name="password"
+                  type="password"
+                  placeholder="Vaqtinchalik parol (kamida 8 belgi)"
+                  required
+                  minlength="8"
+                  autocomplete="new-password"
+                />
+                <button type="submit" class="pill dark">Qo‘shish</button>
+              </form>
+            </details>
+          </section>
+        </div>
+        <section class="card" aria-labelledby="org-an-title">
+          <h2 id="org-an-title">Analitika</h2>
+          <div id="org-analytics" class="analytics"></div>
+        </section>
+        <details id="org-settings" class="card org-settings" hidden>
+          <summary>
+            <span>Qisqa xulosa bo‘limlari va KP aloqa satri</span>
+            <span class="muted">kompaniya egasi o‘zgartiradi</span>
+          </summary>
+          <p class="hint left">
+            Belgilangan bo‘limlar qisqa xulosada chiqadi. To‘liq tahlil har doim alohida havolada.
+          </p>
+          <div id="org-sections" class="checks"></div>
+          <label
+            >KP oxiridagi aloqa satri
+            <input
+              id="org-contact"
+              type="text"
+              maxlength="300"
+              placeholder="+998 90 123 45 67, info@kompaniya.uz"
+            />
+          </label>
+          <label id="org-share-row" class="check-row"
+            ><input id="org-share" type="checkbox" /> Jamoa a’zolari bir-birining suhbatlarini
+            ko‘rsin</label
+          >
+          <div class="row-actions">
+            <button type="button" class="pill dark" id="org-save">Saqlash</button>
+          </div>
+        </details>
+        <p id="org-err" class="login-err" role="alert" hidden></p>
+      </div>
+
+      <!-- ============================================================ Tarif -->
+      <div id="page-plan" class="page" hidden>
+        <header class="page-head">
+          <div>
+            <span class="eyebrow">Tarif va limit</span>
+            <h1 id="plan-status">Tarif</h1>
+          </div>
+        </header>
+        <section id="plan-usage" class="card usage" hidden>
+          <div class="usage-row"><span>Ishlatildi</span><b id="plan-used"></b></div>
+          <span class="track dark"><i id="plan-bar"></i></span>
+          <span class="muted">Limit tugasa, qo‘shimcha soat olib davom etasiz.</span>
+        </section>
+        <div id="plan-list" class="plans"></div>
+        <section id="plan-extra-box" class="card pay" hidden>
+          <div>
+            <h2>Qo‘shimcha soat</h2>
+            <p id="plan-extra" class="muted"></p>
+          </div>
+          <div id="plan-extra-actions" class="row-actions"></div>
+        </section>
+        <p id="plan-note" class="hint left" hidden></p>
+        <p id="plan-err" class="login-err" role="alert" hidden></p>
+      </div>
+    </div>
+
+    <!-- Server sozlamalari: faqat lokal rejimda yoki server administratoriga -->
     <dialog id="settings">
       <form id="settings-form" method="dialog">
-        <h3>Sozlamalar</h3>
+        <h3>Server sozlamalari</h3>
         <p id="keys-hint" class="hint left">
-          Kalitlar faqat shu kompyuterda saqlanadi. Bir marta kiritiladi.
+          Kalitlar faqat shu serverda saqlanadi. Mijozlar bu oynani ko‘rmaydi.
         </p>
         <label
           >Nutqni matnga aylantirish xizmati
           <select name="sttProvider">
-            <option value="">Avtomatik (VoiceLab kaliti bo‘lsa — VoiceLab)</option>
+            <option value="">Avtomatik (VoiceLab kaliti bo‘lsa, VoiceLab)</option>
             <option value="voicelab">VoiceLab (voicelab.uz)</option>
             <option value="elevenlabs">ElevenLabs</option>
           </select>
         </label>
         <label
           >VoiceLab API kaliti
-          <small>— voicelab.uz → Developer → API keys (stt:write ruxsati)</small>
+          <small>voicelab.uz → Developer → API keys (stt:write ruxsati)</small>
           <input name="voicelabApiKey" type="password" autocomplete="off" spellcheck="false" />
         </label>
         <label
-          >ElevenLabs API kaliti <small>— zaxira</small>
+          >ElevenLabs API kaliti <small>zaxira</small>
           <input name="elevenlabsApiKey" type="password" autocomplete="off" spellcheck="false" />
         </label>
         <label
-          >Anthropic (Claude) API kaliti <small>— tahlil</small>
+          >Anthropic (Claude) API kaliti <small>tahlil</small>
           <input name="anthropicApiKey" type="password" autocomplete="off" spellcheck="false" />
         </label>
         <label
-          >Kompaniyangiz nomi <small>— tahlilda «biz» tomoni</small>
+          >Kompaniyangiz nomi <small>tahlilda «biz» tomoni</small>
           <input name="companyName" type="text" autocomplete="off" />
         </label>
         <label
-          >Jamoa a’zolari <small>— ism va lavozim, vergul bilan</small>
+          >Jamoa a’zolari <small>ism va lavozim, vergul bilan</small>
           <input
             name="teamMembers"
             type="text"
@@ -183,16 +379,14 @@
         </div>
         <p id="data-dir" class="hint left"></p>
         <div class="dialog-actions">
-          <button type="button" class="ghost" id="settings-cancel">Yopish</button>
-          <button type="submit" class="primary small" id="settings-save">
-            Saqlash va tekshirish
-          </button>
+          <button type="button" class="pill outline" id="settings-cancel">Yopish</button>
+          <button type="submit" class="pill dark" id="settings-save">Saqlash va tekshirish</button>
         </div>
       </form>
       <div id="users-box" class="users-box" hidden>
-        <h3>Xodimlar</h3>
+        <h3>Mijozlar va xodimlar</h3>
         <p class="hint left">
-          Har bir xodim o‘z logini bilan kiradi va faqat o‘z suhbatlarini ko‘radi. Administrator
+          Har bir hisob o‘z logini bilan kiradi va faqat o‘z suhbatlarini ko‘radi. Administrator
           hammasini ko‘radi.
         </p>
         <div id="users-list" class="users-list"></div>
@@ -215,13 +409,13 @@
             minlength="8"
             autocomplete="new-password"
           />
-          <button type="submit" class="primary small">Xodim qo‘shish</button>
+          <button type="submit" class="pill dark">Hisob qo‘shish</button>
         </form>
         <p id="users-err" class="login-err" hidden></p>
       </div>
     </dialog>
 
-    <!-- Profil (xodim yoki mijoz): tahlilda «biz» tomoni -->
+    <!-- Profil: tahlilda «biz» tomoni -->
     <dialog id="profile">
       <form id="profile-form">
         <h3>Profil</h3>
@@ -237,7 +431,7 @@
           <input name="company" type="text" autocomplete="organization" maxlength="120" />
         </label>
         <label
-          >Jamoa a’zolari <small>— ism va lavozim, vergul bilan</small>
+          >Jamoa a’zolari <small>ism va lavozim, vergul bilan</small>
           <input
             name="team"
             type="text"
@@ -246,134 +440,93 @@
             placeholder="Masalan: Sardor (menejer), Dilnoza (dizayner)"
           />
         </label>
-        <section id="plan-box" class="plan-box" hidden>
-          <h4>Tarif</h4>
-          <p id="plan-status" class="hint left"></p>
-          <div id="plan-list" class="plan-list"></div>
-          <p id="plan-note" class="hint left" hidden></p>
-        </section>
         <p id="profile-err" class="login-err" role="alert" hidden></p>
         <div class="dialog-actions">
-          <button type="button" class="ghost" id="profile-cancel">Yopish</button>
-          <button type="submit" class="primary small" id="profile-save">Saqlash</button>
+          <button type="button" class="pill outline" id="profile-cancel">Yopish</button>
+          <button type="submit" class="pill dark" id="profile-save">Saqlash</button>
         </div>
       </form>
     </dialog>
 
     <!-- Mijozga tijorat taklifi (KP): tahlildan avtomatik, tahrirlanadi, havola bilan yuboriladi -->
     <dialog id="kp" class="wide">
-      <form id="kp-form">
-        <h3>Mijozga KP</h3>
-        <p class="hint left">
-          Suhbatdan avtomatik tayyorlandi. Tahrirlang, so‘ng havolani mijozga yuboring yoki PDF
-          qilib saqlang. Ichki ma’lumotlar (risklar, ichki vazifalar, transkript) KP’ga tushmaydi.
-        </p>
-        <label>Sarlavha <input name="title" type="text" maxlength="160" /></label>
-        <div class="two">
-          <label>Mijoz <input name="client" type="text" maxlength="120" /></label>
-          <label>Kompaniyangiz <input name="company" type="text" maxlength="120" /></label>
+      <form id="kp-form" class="kp-layout">
+        <div class="kp-main">
+          <header class="kp-head">
+            <span class="eyebrow">Mijozga KP</span>
+            <h3>Suhbatdan tayyorlangan qoralama</h3>
+            <p class="hint left">
+              Tahrirlang va havolani mijozga yuboring. Risklar, ichki vazifalar va transkript KP’ga
+              tushmaydi.
+            </p>
+          </header>
+          <fieldset class="kp-card">
+            <label>Sarlavha <input name="title" type="text" maxlength="160" /></label>
+            <div class="two">
+              <label>Mijoz <input name="client" type="text" maxlength="120" /></label>
+              <label>Kompaniyangiz <input name="company" type="text" maxlength="120" /></label>
+            </div>
+            <label>Kirish so‘zi <textarea name="intro" rows="3" maxlength="2000"></textarea></label>
+          </fieldset>
+          <fieldset class="kp-card">
+            <label
+              >Sizning vazifangiz <small>har qatorda bittadan</small>
+              <textarea name="needs" rows="4"></textarea>
+            </label>
+            <label
+              >Biz taklif qilamiz <small>har qatorda bittadan</small>
+              <textarea name="offer" rows="4"></textarea>
+            </label>
+          </fieldset>
+          <fieldset class="kp-card price-card">
+            <div class="price-head">
+              <span class="price-title">Narx</span>
+              <span id="kp-price-note" class="price-note"></span>
+            </div>
+            <div id="kp-price-rows" class="price-rows"></div>
+            <button type="button" class="link" id="kp-price-add">+ Qator qo‘shish</button>
+          </fieldset>
+          <fieldset class="kp-card">
+            <label
+              >Muddatlar <small>«bosqich — muddat», har qatorda bittadan</small>
+              <textarea name="timeline" rows="3"></textarea>
+            </label>
+            <label>Shartlar <textarea name="terms" rows="2" maxlength="2000"></textarea></label>
+          </fieldset>
+          <fieldset class="kp-card">
+            <label
+              >Keyingi qadam <small>har qatorda bittadan</small>
+              <textarea name="nextSteps" rows="3"></textarea>
+            </label>
+            <label>Aloqa <input name="contact" type="text" maxlength="300" /></label>
+          </fieldset>
         </div>
-        <label>Kirish so‘zi <textarea name="intro" rows="3" maxlength="2000"></textarea></label>
-        <label
-          >Mijozning vazifasi <small>— har qatorda bittadan</small>
-          <textarea name="needs" rows="4"></textarea>
-        </label>
-        <label
-          >Biz taklif qilamiz <small>— har qatorda bittadan</small>
-          <textarea name="offer" rows="4"></textarea>
-        </label>
-        <div class="two">
-          <label
-            >Muddatlar <small>— «bosqich — muddat»</small>
-            <textarea name="timeline" rows="3"></textarea>
-          </label>
-          <label
-            >Narx <small>— «nomi — summa»</small>
-            <textarea name="price" rows="3"></textarea>
-          </label>
-        </div>
-        <label>Shartlar <textarea name="terms" rows="2" maxlength="2000"></textarea></label>
-        <label
-          >Keyingi qadamlar <small>— har qatorda bittadan</small>
-          <textarea name="nextSteps" rows="3"></textarea>
-        </label>
-        <label>Aloqa <input name="contact" type="text" maxlength="300" /></label>
-        <div id="kp-share" class="kp-share" hidden>
-          <input id="kp-link" type="text" readonly aria-label="KP havolasi" />
-          <button type="button" class="ghost" id="kp-copy">Nusxalash</button>
-          <button type="button" class="ghost" id="kp-unshare">O‘chirish</button>
-        </div>
-        <p id="kp-err" class="login-err" role="alert" hidden></p>
-        <div class="dialog-actions wrap">
-          <button type="button" class="ghost" id="kp-close">Yopish</button>
-          <button type="button" class="ghost" id="kp-reset">Qoralamaga qaytarish</button>
-          <button type="button" class="ghost" id="kp-preview">Ko‘rish / PDF</button>
-          <button type="button" class="ghost" id="kp-share-btn">Havola yaratish</button>
-          <button type="submit" class="primary small" id="kp-save">Saqlash</button>
-        </div>
+        <aside class="kp-side">
+          <div class="kp-send">
+            <span class="eyebrow gold">Mijozga yuborish</span>
+            <p class="kp-send-text">
+              Havola telefonda chiroyli ochiladi. Uni Telegram yoki SMS orqali yuboring.
+            </p>
+            <div id="kp-share" class="kp-share" hidden>
+              <input id="kp-link" type="text" readonly aria-label="KP havolasi" />
+              <div class="row-actions">
+                <button type="button" class="pill primary-light" id="kp-copy">Nusxalash</button>
+                <button type="button" class="link light" id="kp-unshare">Havolani o‘chirish</button>
+              </div>
+            </div>
+            <button type="button" class="pill primary-light" id="kp-share-btn">
+              Havola yaratish
+            </button>
+          </div>
+          <p id="kp-err" class="login-err" role="alert" hidden></p>
+          <div class="kp-buttons">
+            <button type="submit" class="pill dark" id="kp-save">Saqlash</button>
+            <button type="button" class="pill outline" id="kp-preview">Ko‘rish / PDF</button>
+            <button type="button" class="link" id="kp-reset">Qoralamaga qaytarish</button>
+            <button type="button" class="link" id="kp-close">Yopish</button>
+          </div>
+        </aside>
       </form>
-    </dialog>
-
-    <!-- Kompaniya: a'zolar, prezentatsiya va KP sozlamalari, analitika -->
-    <dialog id="org" class="wide">
-      <h3 id="org-title">Kompaniya</h3>
-      <p id="org-seats" class="hint left"></p>
-      <section id="org-settings" class="org-sec">
-        <h4>Prezentatsiya bo‘limlari</h4>
-        <p class="hint left">
-          Belgilanganlari qisqa prezentatsiyada chiqadi. To‘liq versiya har doim alohida havolada.
-        </p>
-        <div id="org-sections" class="checks"></div>
-        <label
-          >KP oxiridagi aloqa satri
-          <input
-            id="org-contact"
-            type="text"
-            maxlength="300"
-            placeholder="+998 90 123 45 67, info@kompaniya.uz"
-          />
-        </label>
-        <label id="org-share-row" class="check-row"
-          ><input id="org-share" type="checkbox" /> Jamoa a’zolari bir-birining suhbatlarini
-          ko‘rsin</label
-        >
-        <div class="dialog-actions">
-          <button type="button" class="primary small" id="org-save">Saqlash</button>
-        </div>
-      </section>
-      <section id="org-members-box" class="org-sec" hidden>
-        <h4>Jamoa a’zolari</h4>
-        <div id="org-members" class="users-list"></div>
-        <form id="member-form" class="user-form">
-          <input
-            name="username"
-            type="text"
-            placeholder="Login (masalan: dilnoza)"
-            required
-            autocapitalize="none"
-            spellcheck="false"
-            autocomplete="off"
-          />
-          <input name="name" type="text" placeholder="Ismi" autocomplete="off" />
-          <input
-            name="password"
-            type="password"
-            placeholder="Vaqtinchalik parol (kamida 8 belgi)"
-            required
-            minlength="8"
-            autocomplete="new-password"
-          />
-          <button type="submit" class="primary small">A’zo qo‘shish</button>
-        </form>
-      </section>
-      <section class="org-sec">
-        <h4>Analitika</h4>
-        <div id="org-analytics" class="analytics"></div>
-      </section>
-      <p id="org-err" class="login-err" role="alert" hidden></p>
-      <div class="dialog-actions">
-        <button type="button" class="ghost" id="org-close">Yopish</button>
-      </div>
     </dialog>
 
     <script src="app.js" type="module"></script>

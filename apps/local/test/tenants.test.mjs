@@ -255,10 +255,10 @@ test('KP: avtomatik qoralama, tahrir, havola orqali mijozga — ichki ma’lumot
   const risk = DEMO_ANALYSIS.risks[0].risk;
   assert.ok(!JSON.stringify(kp).includes(risk), 'risklar KP’ga tushmaydi');
 
-  // Bepul tarifda KP oxirida «Tinglovchi orqali tayyorlandi»
+  // Bepul tarifda KP oxirida «tinglovchi orqali tayyorlandi»
   const page = await req(`/m/${id}/kp.html`, { headers: owner });
   assert.equal(page.status, 200);
-  assert.ok(page.body.includes('Tinglovchi orqali tayyorlandi'));
+  assert.ok(page.body.includes('tinglovchi orqali tayyorlandi'));
 
   const put = await send(
     'PUT',
