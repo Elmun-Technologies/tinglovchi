@@ -2011,3 +2011,193 @@ body.auth {
     align-items: center;
   }
 }
+
+/* ================================================================ Yozuvni eshitish */
+body.player-page {
+  display: block;
+  min-height: 100vh;
+}
+.player-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.player-head h1 {
+  margin-top: 6px;
+  font-size: clamp(26px, 4vw, 38px);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.player-card {
+  position: sticky;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.player-now {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.player-clock {
+  font-size: 34px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  color: var(--anor);
+}
+.player-card audio {
+  width: 100%;
+}
+.player-skip {
+  display: flex;
+  gap: 8px;
+}
+.player-error {
+  color: var(--anor);
+  font-size: 14px;
+}
+.player-tr h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tr-lines {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.tr-lines li {
+  padding: 8px 10px;
+  border-radius: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.tr-lines li:hover {
+  background: var(--krem);
+}
+.tr-lines li.active {
+  background: rgba(155, 27, 48, 0.08);
+}
+.tr-lines b {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.tr-time {
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0 8px 0 0;
+  cursor: pointer;
+}
+a.task-play {
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+}
+a.task-play:hover {
+  color: var(--anor);
+}
+
+/* ---- Suhbatga savol berish */
+.ready-ask {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: left;
+}
+.ready-ask h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ready-ask .hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.ask-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.ask-form input:focus {
+  outline: 2px solid var(--oltin);
+  outline-offset: 1px;
+}
+.ask-locked {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--krem-2);
+  color: var(--kul);
+  font-size: 14px;
+}
+.ask-error {
+  margin: 8px 0 0;
+  color: var(--anor-deep);
+  font-size: 13px;
+}
+.ask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.ask-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.ask-q {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.ask-a {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.ask-cites {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--kul);
+}
+.ask-cites li {
+  margin-top: 4px;
+}
+a.ask-time {
+  color: var(--anor-deep);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+  white-space: nowrap;
+}
+a.ask-time:hover {
+  color: var(--anor);
+}
+@media (max-width: 520px) {
+  .ask-form {
+    flex-direction: column;
+  }
+}

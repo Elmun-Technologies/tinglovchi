@@ -208,6 +208,22 @@ test('kompaniya: o‘rinlar tarifga bog‘liq, a’zolar va boshqa kompaniya ma�
   assert.ok(analytics.openTasks.length > 0);
   assert.equal((await req('/api/org/analytics', { headers: stranger })).status, 402);
 
+  // Suhbatga savol berish: Pro'da bor (a'zo ham so'ray oladi), bepulda yo'q
+  const askOf = async (auth, mid) => json(await req(`/api/meetings/${mid}/ask`, { headers: auth }));
+  assert.equal((await askOf(owner, id)).allowed, true);
+  const asked = await post(`/api/meetings/${id}/ask`, { question: 'Byudjet qancha?' }, x1);
+  assert.equal(asked.status, 200, asked.body);
+  const strangerId = await readyMeeting(stranger);
+  assert.equal((await askOf(stranger, strangerId)).allowed, false);
+  const lockedAsk = await post(
+    `/api/meetings/${strangerId}/ask`,
+    { question: 'Byudjet?' },
+    stranger,
+  );
+  assert.equal(lockedAsk.status, 402);
+  assert.match(json(lockedAsk).error, /Pro va Jamoa/);
+  assert.equal((await askOf(stranger, strangerId)).asks.length, 0);
+
   // A'zoni o'chirish
   assert.equal((await send('DELETE', '/api/org/members/xodim2', undefined, owner)).status, 200);
   assert.equal(json(await req('/api/org/members', { headers: owner })).members.length, 2);

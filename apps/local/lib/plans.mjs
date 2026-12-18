@@ -14,14 +14,15 @@ const DEFAULT_PLANS = {
 //  seats — kompaniya hisobida nechta foydalanuvchi bo'lishi mumkin;
 //  analytics — kompaniya bo'yicha suhbatlar tahlili (kim qancha, ochiq vazifalar, qarorlar, mijozlar);
 //  kpBranding — mijozga yuboriladigan taklifda (KP) «tinglovchi orqali tayyorlandi» yozuvi chiqmaydi;
-//  share — natijani havola orqali ulashish; sections — prezentatsiya bo'limlarini sozlash.
+//  share — natijani havola orqali ulashish; sections — prezentatsiya bo'limlarini sozlash;
+//  ask — suhbatga savol berish (har savol Claude chaqiradi, shuning uchun Pro va Jamoada).
 // free — ro'yxatdan o'tgan, hali tarif olmagan kompaniya.
 export const PLAN_FEATURES = {
-  free: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
-  mini: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
-  start: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true },
-  pro: { seats: 3, analytics: true, kpBranding: true, share: true, sections: true },
-  team: { seats: 5, analytics: true, kpBranding: true, share: true, sections: true },
+  free: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true, ask: false },
+  mini: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true, ask: false },
+  start: { seats: 1, analytics: false, kpBranding: false, share: true, sections: true, ask: false },
+  pro: { seats: 3, analytics: true, kpBranding: true, share: true, sections: true, ask: true },
+  team: { seats: 5, analytics: true, kpBranding: true, share: true, sections: true, ask: true },
 };
 // Administrator qo'shgan cheklovsiz hisoblar (operatorning o'z xodimlari) — hamma narsa ochiq.
 export const UNLIMITED_FEATURES = {
@@ -30,6 +31,7 @@ export const UNLIMITED_FEATURES = {
   kpBranding: true,
   share: true,
   sections: true,
+  ask: true,
 };
 const DEFAULT_EXTRA_HOUR = 15_000;
 export const PLAN_DAYS = 30;

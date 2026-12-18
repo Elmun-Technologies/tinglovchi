@@ -124,6 +124,35 @@ ochiq va muddati o‘tgan vazifalarni bir joyda ko‘rsatadi (kompaniya egasi bu
 - Muddatga bir kun qolganda (Toshkent vaqti bilan soat 9:00 dan keyin) bot vazifa egasiga bir marta eslatadi.
   Muddat o‘zgarsa — yangi muddat uchun yana eslatadi.
 
+## Vaqt belgisi va audio
+
+Tahlildagi har bir vazifa, qaror, savol va mijoz talabi yonida suhbatdagi vaqt turadi («▶ 00:06:12»). Uni
+bossangiz, yozuv aynan shu joydan ochiladi: alohida sahifada pleyer va transkript, hozir eshitilayotgan qator
+belgilanib boradi, istalgan qatorni bosib o‘sha joyga o‘tish mumkin. Natija ekranida — **Yozuvni eshitish**.
+
+- Suhbat bir necha qismdan iborat bo‘lsa (tanaffus, qayta ulanish), kerakli qism o‘zi tanlanadi va keyingisiga
+  o‘zi o‘tadi.
+- Brauzer yozgan webm faylni o‘rtasidan ochib bo‘lmaydi, shuning uchun birinchi eshitishda server uni ffmpeg
+  bilan qayta kodlamasdan izlanadigan nusxaga aylantiradi (`audio/.play/`). Yuklab olishda asl fayl beriladi.
+- Havolalar faqat tizimga kirgan va suhbatni ko‘ra oladigan odamda ishlaydi; mijozga yuborilgan KP’da audio yo‘q.
+
+## Suhbatga savol berish
+
+Natija ekranida **Suhbatga savol bering** maydoni bor: «Mijoz narx haqida nima dedi?», «Kim nimani va’da qildi?»
+kabi savol yozasiz, Claude faqat shu suhbat transkriptidan javob beradi va har bir dalil yonida vaqt turadi
+(«▶ 00:06:12»), bosilsa yozuv o‘sha joydan ochiladi. Suhbatda bunday gap bo‘lmagan bo‘lsa, shuni aytadi —
+o‘zidan qo‘shmaydi.
+
+- **Pro va Jamoa** tariflarida bor. Mini, Start va bepul hisobda maydon o‘rniga tarif haqida izoh chiqadi,
+  server ham savolni qabul qilmaydi (402). Mahalliy rejimda va administrator qo‘shgan cheklovsiz hisoblarda
+  ochiq.
+- Javobdagi vaqtlar transkriptdagi haqiqiy qatorlarga tekshiriladi; mos qatori yo‘q vaqt ro‘yxatga chiqmaydi.
+- Transkript so‘rovlar orasida keshda turadi, shuning uchun bitta suhbatga ketma-ket savollar arzon tushadi.
+  Savollar narxi suhbat narxi yonida alohida ko‘rinadi.
+- Oxirgi 30 ta savol-javob suhbat bilan birga saqlanadi va shu suhbatni ko‘ra oladigan hammaga ko‘rinadi.
+- Bir foydalanuvchi soatiga 30 tagacha savol bera oladi (`ASK_HOURLY_LIMIT`). Model — `SUHBAT_ASK_MODEL`
+  (berilmasa tahlil modeli).
+
 ## Ma’lumotlar qayerda
 
 Hammasi uy papkangizdagi **`Suhbat-AI`** papkasida (Sozlamalar oynasida to‘liq yo‘li ko‘rsatiladi):

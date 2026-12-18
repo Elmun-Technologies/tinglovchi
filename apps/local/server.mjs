@@ -59,7 +59,8 @@ const { createAuth } = await import('./lib/auth.mjs');
 const { createUsers, UserError } = await import('./lib/users.mjs');
 const { loadPlans, PLAN_DAYS, UNLIMITED_FEATURES } = await import('./lib/plans.mjs');
 const { billingConfig, createBilling } = await import('./lib/billing.mjs');
-const { probeDurationMs } = await import('./lib/media.mjs');
+const { probeDurationMs, remuxSeekable } = await import('./lib/media.mjs');
+const { playableSegments, parseRange } = await import('./lib/playback.mjs');
 const {
   telegramConfig,
   createTelegram,
@@ -70,6 +71,7 @@ const {
   normalizeUsername,
 } = await import('./lib/telegram.mjs');
 const { listTasks, updateTask, reminderDue, dueLabel } = await import('./lib/tasks.mjs');
+const { askMeeting, cleanQuestion } = await import('./lib/ask.mjs');
 
 const PORT = Number(process.env.SUHBAT_PORT || 4780);
 const PUBLIC_URL = (process.env.SUHBAT_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -453,6 +455,7 @@ function publicMeeting(m) {
     error: m.error,
     counts: m.counts || null,
     cost: m.cost || null,
+    askCost: m.askCost || null,
     shared: Boolean(m.share?.token),
     segments: m.segments.length,
     audio: m.segments
@@ -1133,6 +1136,9 @@ async function api(req, res, url) {
     });
     if (!canAccess(req.user, meeting)) throw new HttpError(404, 'Suhbat topilmadi');
     const action = parts[3];
+    // Savol berish suhbatni o'zgartirmaydi: ko'ra oladigan har kim so'ray oladi. Claude javobi uzoq davom
+    // etishi mumkin, shuning uchun suhbat navbatidan (withMeetingLock) tashqarida bajariladi.
+    if (action === 'ask') return handleAsk(req, res, meeting);
     if (m !== 'GET' && !canManage(req.user, meeting))
       throw new HttpError(403, 'Bu suhbatni faqat muallifi yoki kompaniya egasi o‘zgartiradi');
     if (!action && m === 'GET') return send(res, 200, { meeting: publicMeeting(meeting) });
@@ -1178,6 +1184,20 @@ async function meetingAction(req, res, url, meeting, action) {
     }
     if (action === 'telegram') return handleTelegramSend(req, res, meeting);
     if (action === 'tasks') return handleMeetingTasks(req, res, url, meeting);
+    if (action === 'audio' && m === 'GET') {
+      const segments = playableSegments(meeting).map((s) => ({
+        ...s,
+        url: `/m/${meeting.id}/audio/${encodeURIComponent(s.file)}`,
+      }));
+      return send(res, 200, {
+        id: meeting.id,
+        title: meeting.title || '',
+        createdAt: meeting.createdAt,
+        durationMs: meeting.durationMs || null,
+        hasTranscript: meeting.status === 'ready',
+        segments,
+      });
+    }
     if (action === 'share') {
       if (m === 'POST') {
         if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
@@ -1259,6 +1279,88 @@ async function handleTelegramWebhook(req, res) {
 // Bir foydalanuvchi soatiga ko'pi bilan shuncha odamga yuboradi (botni spam uchun ishlatmaslik).
 const TG_HOURLY = envInt('TELEGRAM_HOURLY_LIMIT', 100);
 const tgSent = new Map();
+// ---- Suhbatga savol berish
+const ASK_HOURLY = Math.max(1, Number(process.env.ASK_HOURLY_LIMIT || 30) || 30);
+const ASK_HISTORY = 30;
+const askWindow = new Map(); // username -> {start, count}
+function askAllow(username) {
+  const now = Date.now();
+  const w = askWindow.get(username);
+  const cur = w && now - w.start < 3600_000 ? w : { start: now, count: 0 };
+  if (cur.count >= ASK_HOURLY) return false;
+  cur.count++;
+  askWindow.set(username, cur);
+  return true;
+}
+
+// Savol berish tarif bo'yicha: Pro va Jamoa (mahalliy rejim va administrator — cheklovsiz).
+const ASK_LOCKED = 'Suhbatga savol berish Pro va Jamoa tariflarida bor';
+const canAsk = (user) => (users && !user.admin ? Boolean(users.features(user.username).ask) : true);
+
+/** GET — oldingi savollar; POST {question} — Claude transkriptdan vaqt belgilari bilan javob beradi. */
+async function handleAsk(req, res, meeting) {
+  const allowed = canAsk(req.user);
+  if (req.method === 'GET') return send(res, 200, { asks: meeting.asks || [], allowed });
+  if (req.method !== 'POST') throw new HttpError(405, 'Ruxsat etilmagan usul');
+  if (!allowed) throw new HttpError(402, ASK_LOCKED);
+  if (meeting.status !== 'ready') throw new HttpError(409, 'Suhbat hali tahlil qilinmagan');
+  const body = await readJson(req);
+  let question;
+  try {
+    question = cleanQuestion(body.question);
+  } catch (err) {
+    throw new HttpError(err.status || 400, err.message);
+  }
+  if (!askAllow(req.user.username))
+    throw new HttpError(429, 'Bir soatda juda ko‘p savol berildi. Birozdan keyin urinib ko‘ring');
+  const transcript = await fsp
+    .readFile(meetingFile(meeting.id, 'transcript.txt'), 'utf8')
+    .catch(() => '');
+  let result;
+  try {
+    result = await askMeeting({
+      question,
+      transcript,
+      meeting,
+      settings: readSettings(),
+      demo: DEMO,
+    });
+  } catch (err) {
+    if (err.status) throw new HttpError(err.status, err.message);
+    console.error(`[${meeting.id}] savolga javob olinmadi:`, err);
+    throw new HttpError(502, 'Javob olinmadi. Birozdan keyin qayta urinib ko‘ring');
+  }
+  const entry = {
+    id: crypto.randomBytes(6).toString('hex'),
+    question,
+    answer: result.answer,
+    cites: result.cites,
+    by: req.user.username,
+    at: new Date().toISOString(),
+  };
+  await withMeetingLock(meeting.id, async () => {
+    const fresh = await loadMeeting(meeting.id);
+    fresh.asks = [...(fresh.asks || []), entry].slice(-ASK_HISTORY);
+    if (result.usage)
+      fresh.askCost = {
+        usd:
+          fresh.askCost?.usd === null || result.usd === null
+            ? null
+            : (fresh.askCost?.usd || 0) + result.usd,
+        inputTokens:
+          (fresh.askCost?.inputTokens || 0) +
+          (Number(result.usage.input_tokens) || 0) +
+          (Number(result.usage.cache_read_input_tokens) || 0) +
+          (Number(result.usage.cache_creation_input_tokens) || 0),
+        outputTokens:
+          (fresh.askCost?.outputTokens || 0) + (Number(result.usage.output_tokens) || 0),
+        count: (fresh.askCost?.count || 0) + 1,
+      };
+    await saveMeeting(fresh);
+  });
+  return send(res, 200, { ask: entry });
+}
+
 function tgAllow(username, n) {
   const now = Date.now();
   const w = tgSent.get(username);
@@ -1484,19 +1586,60 @@ async function sendTaskReminders(now = Date.now()) {
   return sent;
 }
 
-async function serveFile(res, file, { download } = {}) {
+async function serveFile(res, file, { download, range } = {}) {
   const stat = await fsp.stat(file).catch(() => null);
   if (!stat || !stat.isFile()) throw new HttpError(404, 'Topilmadi');
   const type = STATIC_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': type,
-    'Content-Length': stat.size,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     ...(type.startsWith('text/html') ? { 'Content-Security-Policy': cspFor(file) } : {}),
     ...(download ? { 'Content-Disposition': `attachment; filename="${download}"` } : {}),
-  });
+  };
+  // Audio pleyer yozuvning o'rtasiga o'tishi uchun Range (206) kerak.
+  const isMedia = type.startsWith('audio/') || type.startsWith('video/');
+  if (isMedia) headers['Accept-Ranges'] = 'bytes';
+  const r = isMedia ? parseRange(range, stat.size) : null;
+  if (r === 'invalid') {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+    return res.end();
+  }
+  if (r) {
+    res.writeHead(206, {
+      ...headers,
+      'Content-Length': r.end - r.start + 1,
+      'Content-Range': `bytes ${r.start}-${r.end}/${stat.size}`,
+    });
+    return fs.createReadStream(file, { start: r.start, end: r.end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stat.size });
   fs.createReadStream(file).pipe(res);
+}
+
+// Eshitish uchun izlanadigan nusxa (audio/.play/<fayl>): bir marta yasaladi, asl fayl o'zgarsa yangilanadi.
+const remuxing = new Map();
+async function playableFile(meetingId, seg) {
+  const src = meetingFile(meetingId, `audio/${seg.file}`);
+  if (!/\.(webm|ogg)$/i.test(seg.file) || !seg.closed) return src;
+  const dst = meetingFile(meetingId, `audio/.play/${seg.file}`);
+  const [a, b] = await Promise.all([
+    fsp.stat(src).catch(() => null),
+    fsp.stat(dst).catch(() => null),
+  ]);
+  if (!a) return src;
+  if (b && b.mtimeMs >= a.mtimeMs) return dst;
+  const key = dst;
+  if (!remuxing.has(key))
+    remuxing.set(
+      key,
+      fsp
+        .mkdir(path.dirname(dst), { recursive: true })
+        .then(() => remuxSeekable(src, dst))
+        .catch(() => false)
+        .finally(() => remuxing.delete(key)),
+    );
+  return (await remuxing.get(key)) ? dst : src;
 }
 
 const MEETING_FILES = new Set([
@@ -1559,6 +1702,13 @@ async function route(req, res) {
   }
   // /m/<id>/<fayl>
   const mm = url.pathname.match(/^\/m\/([^/]+)\/([^/]+)$/);
+  // /m/<id>/play?t=<soniya> — yozuvni kerakli joydan eshitish sahifasi (transkript bilan).
+  if (mm && mm[2] === 'play') {
+    if (!isValidMeetingId(mm[1])) throw new HttpError(404, 'Topilmadi');
+    const meeting = await loadMeeting(mm[1]).catch(() => null);
+    if (!meeting || !canAccess(req.user, meeting)) throw new HttpError(404, 'Topilmadi');
+    return serveFile(res, path.join(PUBLIC_DIR, 'play.html'));
+  }
   if (mm) {
     if (!isValidMeetingId(mm[1]) || !(MEETING_FILES.has(mm[2]) || mm[2] === 'kp.html'))
       throw new HttpError(404, 'Topilmadi');
@@ -1580,13 +1730,12 @@ async function route(req, res) {
         const d = docSettingsFor(owned);
         return sendHtml(
           res,
-          renderPresentation(
-            analysis,
-            owned,
-            full
+          renderPresentation(analysis, owned, {
+            ...(full
               ? {}
-              : { short: true, sections: d.sections || DEFAULT_SECTIONS, fullHref: '?full=1' },
-          ),
+              : { short: true, sections: d.sections || DEFAULT_SECTIONS, fullHref: '?full=1' }),
+            ...(playableSegments(owned).length ? { playHref: `/m/${owned.id}/play` } : {}),
+          }),
         );
       }
     }
@@ -1604,12 +1753,13 @@ async function route(req, res) {
     if (!meeting || !canAccess(req.user, meeting)) throw new HttpError(404, 'Topilmadi');
     const seg = meeting.segments.find((s) => s.file === am[2]);
     if (!seg) throw new HttpError(404, 'Topilmadi');
-    return serveFile(
-      res,
-      meetingFile(am[1], `audio/${seg.file}`),
-      url.searchParams.has('download') ? { download: `${am[1]}-${seg.file}` } : {},
-    );
+    if (url.searchParams.has('download'))
+      return serveFile(res, meetingFile(am[1], `audio/${seg.file}`), {
+        download: `${am[1]}-${seg.file}`,
+      });
+    return serveFile(res, await playableFile(am[1], seg), { range: req.headers.range });
   }
+
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
   const file = path.join(PUBLIC_DIR, path.normalize(rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new HttpError(404, 'Topilmadi');
