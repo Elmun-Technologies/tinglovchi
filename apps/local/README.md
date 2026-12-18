@@ -173,6 +173,9 @@ kabi savol yozasiz, Claude faqat shu suhbat transkriptidan javob beradi va har b
 («▶ 00:06:12»), bosilsa yozuv o‘sha joydan ochiladi. Suhbatda bunday gap bo‘lmagan bo‘lsa, shuni aytadi —
 o‘zidan qo‘shmaydi.
 
+- **Pro va Jamoa** tariflarida bor. Mini, Start va bepul hisobda maydon o‘rniga tarif haqida izoh chiqadi,
+  server ham savolni qabul qilmaydi (402). Mahalliy rejimda va administrator qo‘shgan cheklovsiz hisoblarda
+  ochiq.
 - Javobdagi vaqtlar transkriptdagi haqiqiy qatorlarga tekshiriladi; mos qatori yo‘q vaqt ro‘yxatga chiqmaydi.
 - Transkript so‘rovlar orasida keshda turadi, shuning uchun bitta suhbatga ketma-ket savollar arzon tushadi.
   Savollar narxi suhbat narxi yonida alohida ko‘rinadi.

@@ -2141,6 +2141,14 @@ a.task-play:hover {
   outline: 2px solid var(--oltin);
   outline-offset: 1px;
 }
+.ask-locked {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--krem-2);
+  color: var(--kul);
+  font-size: 14px;
+}
 .ask-error {
   margin: 8px 0 0;
   color: var(--anor-deep);
